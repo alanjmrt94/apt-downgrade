@@ -1,78 +1,189 @@
-.TH APT-DOWNGRADE 1 "October 2026" "apt-downgrade 1.2.0" "Comandi utente"
-.SH NOME
-apt-downgrade \- eseguire il downgrade di pacchetti installati a una versione di destinazione
-.SH SINOSSI
+.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.0" "Comandi utente"
+.SH NAME
+apt-downgrade \- downgrade installed packages (by version, phasing, or release)
+.SH SYNOPSIS
 .B apt-downgrade
 \fB\-\-current\fR \fIversion\fR
 \fB\-\-downgrade\fR \fItarget\fR
-[\fB\-\-dry\-run\fR]
-[\fB\-\-json\fR]
-[\fB\-y\fR|\fB\-\-yes\fR]
-.SH DESCRIZIONE
-.B apt-downgrade
-elenca i pacchetti installati che corrispondono esattamente a una versione
-(\fB\-\-current\fR), e propone un comando
-.B apt install
-bloccando quei pacchetti a
-.IR target .
+[\fIoptions\fR]
 .PP
-Elencare e
+.B apt-downgrade
+\fB\-\-map\fR \fIcur\fR=\fItgt\fR...
+[\fIoptions\fR]
+.PP
+.B apt-downgrade
+\fBphasing\fR
+[\fIoptions\fR]
+.PP
+.B apt-downgrade
+\fBrelease\fR
+\fB\-\-to\fR \fIcodename\fR
+[\fIoptions\fR]
+.SH DESCRIPTION
+.B apt-downgrade
+helps roll packages back on Ubuntu/Debian.
+.PP
+In the default
+.B package
+mode it lists installed packages that match an exact version
+(\fB\-\-current\fR), then proposes an
+.B apt install
+command pinning those packages to
+.IR target .
+Multiple pairs may be given by repeating
+.B \-\-current/\-\-downgrade
+or with
+.BR \-\-map .
+.PP
+.B phasing
+finds installed packages whose current version is marked
+.B (phased N%)
+in
+.B apt\-cache policy
+and plans a downgrade to the previous version in the version table.
+.PP
+.B release
+is
+.B EXPERIMENTAL
+and may break Ubuntu.
+It plans a move toward an older Ubuntu series
+(\fB\-\-to\fR): comment third\-party sources, pin packages available in the
+target suite, and remove Ubuntu packages missing there.
+Default is dry\-run; applying requires
+.B \-\-i\-understand\-this\-can\-break\-ubuntu
+and root (use
+.B \-\-apply
+).
+.PP
+Listing and
 .B \-\-dry\-run
 /
 .B \-\-json
-non richiedono root. Applicare l'installazione richiede privilegi di root.
-.SH OPZIONI
+do not require root. Applying installs/removes requires root.
+.SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
-Mostra le informazioni di utilizzo.
+Show usage information.
 .TP
 .B \-\-current \fIversion\fR
-Versione installata da cercare (corrispondenza esatta).
+Installed package version to match exactly (repeatable with
+.BR \-\-downgrade ).
 .TP
 .B \-\-downgrade \fItarget\fR
-Versione di destinazione del comando apt install generato.
+Target version for the matching
+.B \-\-current
+pair.
+.TP
+.B \-\-map \fIcur\fR=\fItgt\fR
+Compact current→target pair (repeatable).
 .TP
 .B \-\-dry\-run
-Mostra i pacchetti corrispondenti e il comando senza installare.
+Show the plan without changing the system.
 .TP
 .B \-\-json
-Emette il piano in JSON su stdout (implica dry-run; chiavi in inglese).
+Emit the plan as JSON on stdout (implies dry\-run; English keys;
+includes
+.BR schema_version ).
 .TP
 .BR \-y ", " \-\-yes
-Salta la conferma interattiva.
-.SH STATO DI USCITA
+Skip the interactive confirmation prompt.
+.TP
+.BR \-\-include " / " \-\-package \fIname\fR
+Only consider this package name (repeatable).
+.TP
+.B \-\-exclude \fIname\fR
+Skip this package name (repeatable).
+.SS release\-only
+.TP
+.B \-\-to \fIcodename\fR
+Target Ubuntu series (must be older than the system
+.BR VERSION_CODENAME ).
+.TP
+.B \-\-list\-targets
+List valid older series for
+.BR \-\-to .
+.TP
+.B \-\-apply
+Request apply (still needs the understanding flag and root).
+.TP
+.B \-\-i\-understand\-this\-can\-break\-ubuntu
+Required to apply a release plan.
+.TP
+.B \-\-allow\-essential\-changes
+Allow remove/pin of essential or kernel\-related packages.
+.TP
+.B \-\-restore\-sources
+Restore
+.B *.apt\-downgrade.bak
+source backups.
+.TP
+.B \-\-write\-plan \fIpath\fR
+Write a shell plan file.
+.TP
+.B \-\-show\-pending
+In phasing mode, list phased candidates not yet installed.
+.TP
+.B \-\-hold\-phased
+Optional apt-mark hold of phased packages.
+.TP
+.B \-\-unhold
+apt-mark unhold for selected packages.
+.TP
+.B \-\-hold\-phased
+Optional apt-mark hold of phased packages.
+.TP
+.B \-\-unhold
+apt-mark unhold for selected packages.
+.SH EXIT STATUS
 .TP
 .B 0
-Successo, annullamento dell'utente o nessun pacchetto corrispondente.
+Success, cancellation by the user, or no matching packages.
 .TP
 .B 1
-Argomenti non validi, errore di elenco, errore di lettura conferma, mancanza di root o errore di apt.
-.SH AMBIENTE
+Invalid arguments, failed listing, missing root for apply, or apt failure.
+.SH ENVIRONMENT
 .TP
 .B APT_DOWNGRADE_LANG
-Forza la lingua dell'interfaccia (esempi:
-.BR en ,
-.BR es ,
-.BR pt_BR ,
-.BR fr ,
-.BR de ,
-.BR zh_CN ,
-.BR ja ).
-Se non impostata, la lingua segue LANGUAGE, LC_ALL, LC_MESSAGES e poi LANG. Locali non supportati: inglese.
+Force UI language. Unsupported locales fall back to English.
 .TP
 .B APT_DOWNGRADE_LIST_CMD
-Sostituisce il comando di elenco dei pacchetti (principalmente per i test).
+Override the installed\-package listing command (tests).
+.TP
+.B APT_DOWNGRADE_POLICY_CMD
+Override
+.B apt\-cache policy
+(tests; may use
+.BR PACKAGE ).
+.TP
+.B APT_DOWNGRADE_OS_RELEASE
+Path to an
+.B os\-release
+file (tests / release mode).
+.TP
+.B APT_DOWNGRADE_SOURCES_DIR
+Alternate
+.B /etc/apt
+root for source classification (tests).
+.TP
+.B APT_DOWNGRADE_RELEASE_PROBE_CMD
+Command to probe package availability in the target suite (tests).
 .TP
 .B APT_DOWNGRADE_FORCE_NONROOT
-Se impostato a un valore non vuoto diverso da 0, simula che il processo non sia root (test in container).
-.SH ESEMPI
+If set to a non\-empty value other than
+.BR 0 ,
+pretend the process is not root.
+.SH EXAMPLES
 .nf
 apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1 \-\-dry\-run
-apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1 \-\-json
-sudo apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1
+apt\-downgrade \-\-map 1.2.3\-1=1.0.0\-1 \-\-map 9.0=8.0 \-\-json
+apt\-downgrade phasing \-\-dry\-run
+apt\-downgrade release \-\-list\-targets
+apt\-downgrade release \-\-to noble \-\-dry\-run
+man \-L es 1 apt\-downgrade
 .fi
-.SH VEDERE ANCHE
+.SH SEE ALSO
 .BR apt (8),
+.BR apt\-cache (8),
 .BR dpkg (1)
-.SH AUTORE
+.SH AUTHOR
 alanjmrt94 <alanjmartinez94@gmail.com>

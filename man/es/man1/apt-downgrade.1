@@ -1,78 +1,139 @@
-.TH APT-DOWNGRADE 1 "October 2026" "apt-downgrade 1.2.0" "Órdenes de usuario"
+.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.0" "Órdenes de usuario"
 .SH NOMBRE
-apt-downgrade \- bajar paquetes instalados a una versión objetivo
+apt-downgrade \- bajar paquetes instalados (versión, phasing, proposed o release)
 .SH SINOPSIS
 .B apt-downgrade
-\fB\-\-current\fR \fIversion\fR
-\fB\-\-downgrade\fR \fItarget\fR
-[\fB\-\-dry\-run\fR]
-[\fB\-\-json\fR]
-[\fB\-y\fR|\fB\-\-yes\fR]
+\fB\-\-current\fR \fIversión\fR
+\fB\-\-downgrade\fR \fIobjetivo\fR
+[\fIopciones\fR]
+.PP
+.B apt-downgrade
+\fB\-\-map\fR \fIact\fR=\fIobj\fR...
+[\fIopciones\fR]
+.PP
+.B apt-downgrade
+\fBphasing\fR
+[\fIopciones\fR]
+.PP
+.B apt-downgrade
+\fBproposed\fR
+[\fIopciones\fR]
+.PP
+.B apt-downgrade
+\fBrelease\fR
+\fB\-\-to\fR \fIcodename\fR
+[\fIopciones\fR]
 .SH DESCRIPCIÓN
 .B apt-downgrade
-lista los paquetes instalados que coinciden exactamente con una versión
-(\fB\-\-current\fR), y propone un comando
+ayuda a revertir paquetes en Ubuntu/Debian.
+.PP
+En el modo
+.B package
+(por defecto) busca la versión exacta
+(\fB\-\-current\fR) y propone
 .B apt install
-fijando esos paquetes a
-.IR target .
+hacia
+.IR objetivo .
+Se admiten varios pares con
+.B \-\-current/\-\-downgrade
+o
+.BR \-\-map .
+.PP
+.B phasing
+detecta paquetes instalados marcados
+.B (phased N%)
+en
+.B apt\-cache policy
+y planea el downgrade a la versión anterior.
+.PP
+.B release
+es
+.B EXPERIMENTAL
+y puede romper Ubuntu.
+Planifica el paso a una serie anterior
+(\fB\-\-to\fR).
+Por defecto es dry\-run; aplicar exige
+.B \-\-i\-understand\-this\-can\-break\-ubuntu
+y root
+(\fB\-\-apply\fR).
 .PP
 Listar y
 .B \-\-dry\-run
 /
 .B \-\-json
-no requieren root. Aplicar la instalación requiere privilegios de root.
+no requieren root.
 .SH OPCIONES
 .TP
 .BR \-h ", " \-\-help
-Mostrar información de uso.
+Mostrar ayuda.
 .TP
-.B \-\-current \fIversion\fR
-Versión instalada a buscar (coincidencia exacta).
+.B \-\-current \fIversión\fR
+Versión instalada a coincidir (repetible).
 .TP
-.B \-\-downgrade \fItarget\fR
-Versión objetivo del comando apt install generado.
+.B \-\-downgrade \fIobjetivo\fR
+Versión objetivo del par
+.BR \-\-current .
+.TP
+.B \-\-map \fIact\fR=\fIobj\fR
+Par compacto (repetible).
 .TP
 .B \-\-dry\-run
-Mostrar paquetes coincidentes y el comando sin instalar.
+Mostrar el plan sin cambiar el sistema.
 .TP
 .B \-\-json
-Emitir el plan en JSON por stdout (implica dry-run; claves en inglés).
+Emitir plan JSON (implica dry\-run).
 .TP
 .BR \-y ", " \-\-yes
-Omitir la confirmación interactiva.
-.SH CÓDIGOS DE SALIDA
+Confirmar sin preguntar.
 .TP
-.B 0
-Éxito, cancelación del usuario o sin paquetes coincidentes.
+.BR \-\-include " / " \-\-package \fInombre\fR
+Solo este paquete (repetible).
 .TP
-.B 1
-Argumentos inválidos, fallo al listar, fallo al leer confirmación, falta de root o fallo de apt.
+.B \-\-exclude \fInombre\fR
+Omitir este paquete (repetible).
+.SS solo release
+.TP
+.B \-\-to \fIcodename\fR
+Serie Ubuntu objetivo (debe ser anterior).
+.TP
+.B \-\-list\-targets
+Listar series válidas para
+.BR \-\-to .
+.TP
+.B \-\-apply
+Pedir aplicación (sigue haciendo falta el flag de comprensión y root).
+.TP
+.B \-\-i\-understand\-this\-can\-break\-ubuntu
+Obligatorio para aplicar un plan release.
+.TP
+.B \-\-allow\-essential\-changes
+Permitir tocar paquetes essential/kernel.
+.TP
+.B \-\-restore\-sources
+Restaurar backups
+.BR *.apt\-downgrade.bak .
+.TP
+.B \-\-write\-plan \fIruta\fR
+Guardar plan shell.
 .SH ENTORNO
-.TP
-.B APT_DOWNGRADE_LANG
-Forzar idioma de la interfaz (ejemplos:
-.BR en ,
-.BR es ,
-.BR pt_BR ,
-.BR fr ,
-.BR de ,
-.BR zh_CN ,
-.BR ja ).
-Si no está definido, el idioma sigue LANGUAGE, LC_ALL, LC_MESSAGES y luego LANG. Locales no soportados: inglés.
-.TP
-.B APT_DOWNGRADE_LIST_CMD
-Sobrescribe el comando de listado de paquetes (principalmente para tests).
-.TP
+.B APT_DOWNGRADE_LANG ,
+.B APT_DOWNGRADE_LIST_CMD ,
+.B APT_DOWNGRADE_POLICY_CMD ,
+.B APT_DOWNGRADE_OS_RELEASE ,
+.B APT_DOWNGRADE_SOURCES_DIR ,
+.B APT_DOWNGRADE_RELEASE_PROBE_CMD ,
 .B APT_DOWNGRADE_FORCE_NONROOT
-Si tiene un valor no vacío distinto de 0, simula que el proceso no es root (tests en contenedores).
+(ver man en inglés para detalle).
 .SH EJEMPLOS
 .nf
 apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1 \-\-dry\-run
-apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1 \-\-json
-sudo apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1
+apt\-downgrade phasing \-\-dry\-run
+apt\-downgrade release \-\-to noble \-\-dry\-run
+man \-L es 1 apt\-downgrade
 .fi
-.SH VÉASE TAMBIÉN
+.SH VER TAMBIÉN
 .BR apt (8),
+.BR apt\-cache (8),
 .BR dpkg (1)
 .SH AUTOR
 alanjmrt94 <alanjmartinez94@gmail.com>

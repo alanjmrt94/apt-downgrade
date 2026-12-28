@@ -1,16 +1,17 @@
 # apt-downgrade
 
-[![CI](https://github.com/alanjmrt94/apt-downgrade/actions/workflows/ci.yml/badge.svg)](https://github.com/alanjmrt94/apt-downgrade/actions/workflows/ci.yml)
+<small>by [alanjmrt94](https://github.com/alanjmrt94) · Launchpad: [~alanjmrt94](https://launchpad.net/~alanjmrt94) · PPA: [ubuntu-tools](https://launchpad.net/~alanjmrt94/+archive/ubuntu/ubuntu-tools) · umbrella: [ubuntu-tools](https://github.com/alanjmrt94/ubuntu-tools) · <a href="README-es.md">Leer en Español</a></small>
 
-[Español](README-es.md)
+[![CI](https://github.com/alanjmrt94/apt-downgrade/actions/workflows/ci.yml/badge.svg)](https://github.com/alanjmrt94/apt-downgrade/actions/workflows/ci.yml)
 
 Command-line tool to downgrade packages on Ubuntu/Debian.
 
-It finds installed packages matching an exact version (`--current`) and builds an
-`apt install package=version` command for the target version (`--downgrade`),
-with interactive confirmation.
+- **package** (default): match exact `--current` → `--downgrade` (supports `--map` / multiple pairs).
+- **phasing**: roll back packages currently on a phased update.
+- **release** (experimental): plan a move toward an older Ubuntu series.
+- **proposed**: roll back packages installed from `*-proposed` or nightly pockets.
 
-**Version:** 1.2.0 — multi-language UI, `--json` plan output, localized man pages.
+**Version:** 1.5.0 — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI.
 
 ## Usage
 
@@ -18,29 +19,48 @@ with interactive confirmation.
 # Help
 apt-downgrade --help
 
-# Simulate (no sudo required)
+# Package mode — simulate (no sudo)
 apt-downgrade --current <current_version> --downgrade <target_version> --dry-run
 
-# Machine-readable plan (implies dry-run)
+# Several version pairs in one run
+apt-downgrade --map 1.2.3-1=1.0.0-1 --map 9.0=8.0 --dry-run
+
+# Machine-readable plan (implies dry-run; includes schema_version)
 apt-downgrade --current <current_version> --downgrade <target_version> --json
 
-# Apply (sudo only needed to install)
-sudo apt-downgrade --current <current_version> --downgrade <target_version>
+# Phasing — packages on (phased N%)
+apt-downgrade phasing --dry-run
+apt-downgrade phasing --show-pending --dry-run
+apt-downgrade phasing --include 'nvidia-*' --dry-run
 
-# Auto-confirm
+# Release — EXPERIMENTAL; default is dry-run
+apt-downgrade release --list-targets
+apt-downgrade release --to noble --dry-run --write-plan /tmp/plan.sh
+
+# Proposed / nightly — roll back to the series stable version
+apt-downgrade proposed --dry-run
+apt-downgrade proposed --json
+
+# Apply package downgrade (sudo only to install)
 sudo apt-downgrade --current <current_version> --downgrade <target_version> --yes
 ```
 
-### Flow
+Localized man page example: `man -L es 1 apt-downgrade`.
+
+### Flow (package mode)
 
 1. Lists packages with `apt list --installed` (no root required).
-2. Filters packages that match `--current` exactly.
-3. Shows a summary (name, distribution) and the `apt install ...` command.
-4. With `--dry-run`, exits without changes.
+2. Filters packages that match `--current` exactly (or each `--map` pair).
+3. Shows a summary and the `apt install ...` command.
+4. With `--dry-run` / `--json`, exits without changes.
 5. Otherwise asks for confirmation (`y/N`) unless `--yes` is used.
 6. Installing requires root; if privileges are missing, it fails with a clear message.
 
-If there are no matches, it exits without changes.
+### Release warnings
+
+`release` can break Ubuntu (glibc, kernel, Mesa, boot). It stays in dry-run unless
+you pass `--apply` **and** `--i-understand-this-can-break-ubuntu` (plus root).
+Essential packages are not auto-removed unless `--allow-essential-changes`.
 
 ## Local development
 
@@ -59,9 +79,10 @@ sudo apt install devscripts dput
 make build          # binary in build/apt-downgrade
 make test           # fixture tests (does not modify the system)
 ./scripts/ci-check-metadata.sh
+./scripts/ci-check-sanitized-docs.sh
 make install        # install to /usr/bin (use DESTDIR=... for staging)
 make uninstall
-make package        # creates dist/apt-downgrade_1.2.0-1_amd64.deb
+make package        # creates dist/apt-downgrade_1.5.0-1_amd64.deb
 make deb            # debhelper binary package → dist/
 make deb-src        # source package → dist/
 make sign           # sign the .changes in dist/
@@ -72,24 +93,26 @@ Artifacts (`.deb`, `.changes`, `.buildinfo`, `.dsc`, …) go under `dist/` (giti
 
 Local-only helpers (gitignored; not pushed): `scripts/build-deb.sh`,
 `scripts/ppa-release-series.sh`, `tests/test-language.sh`,
-`tests/run-phasing-test.sh`. Keep them on your machine for manual checks;
-CI uses `make test` / `scripts/ci-check-metadata.sh` only.
+`tests/run-phasing-test.sh`, `fix-downgrades.sh`, `tests/vm/`, and
+`tests/docker/`. Keep them on your machine for manual checks;
+CI uses `make test`, `scripts/ci-check-metadata.sh`, and
+`scripts/ci-check-sanitized-docs.sh`.
 
 ### CI (GitHub Actions)
 
 On every push/PR to `main`:
 
-1. **Lint & metadata** — `shellcheck`, `bash -n`, VERSION/changelog/LICENSE consistency  
+1. **Lint & metadata** — `shellcheck`, `bash -n`, VERSION/changelog/LICENSE consistency, sanitized docs  
 2. **Build/test** — `gcc`/`clang` × Ubuntu 22.04/24.04 with `-Werror`, tests and real dry-run  
 3. **Package & lintian** — `make package`, `debhelper` build, source package, artifacts  
-4. **Distro matrix** — containers `focal`…`resolute`: build, test, `.deb`, and `~series1` source  
+4. **Distro matrix** — containers `focal`…`stonking`: build, test, `.deb`, and `~series1` source  
 
 It does **not** upload to the PPA (use `make ppa-series-upload` locally with your GPG key).
 
 Install the local `.deb` (only if you want):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.2.0-1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.0-1_amd64.deb
 ```
 
 ### Language
@@ -118,11 +141,10 @@ Supported: `en` (default), `es`, `pt`, `pt_BR`, `fr`, `de`, `it`, `ru`,
 ```
 apt-downgrade/
 ├── src/
-│   ├── main.c
-│   ├── i18n.c
-│   └── i18n.h
+│   ├── main.c / apt_util.c / phasing.c / proposed.c / release.c / mode_msgs.c / i18n.*
+├── completions/        # bash + zsh
 ├── tests/
-│   ├── fixtures/apt-list-sample.txt   # CI
+│   ├── fixtures/…                     # CI (list, policy, sources, probes)
 │   └── run_tests.sh                   # CI
 ├── debian/
 │   ├── control
@@ -133,7 +155,8 @@ apt-downgrade/
 │   └── source/…        # format + options (PPA tar excludes)
 ├── man/                # en + localized man1 pages (es, pt, ja, …)
 ├── scripts/
-│   └── ci-check-metadata.sh           # CI (ppa-release-series.sh is local-only)
+│   ├── ci-check-metadata.sh           # CI
+│   └── ci-check-sanitized-docs.sh     # CI (ppa-release-series.sh is local-only)
 ├── .github/workflows/ci.yml           # GitHub Actions (not in PPA tarball)
 ├── Makefile
 ├── LICENSE
@@ -146,20 +169,38 @@ and `tests/` (see `debian/source/options`).
 
 ## Ubuntu 20.04–26.x compatibility
 
-Packaging targets **Ubuntu 20.04 (focal) through 26.x (resolute)**:
+| Ubuntu | Series | PPA upload | Build / CI / local `.deb` |
+|--------|--------|------------|---------------------------|
+| 20.04 LTS | `focal` | yes | yes |
+| 22.04 LTS | `jammy` | yes | yes |
+| 24.04 LTS | `noble` | yes | yes |
+| 25.04 | `plucky` | **no** (obsolete on Launchpad) | yes |
+| 25.10 | `questing` | **no** (obsolete on Launchpad) | yes |
+| 26.04 LTS | `resolute` | yes | yes |
+| 26.10 | `stonking` | yes | yes |
 
-| Ubuntu | Series |
-|--------|--------|
-| 20.04 LTS | `focal` |
-| 22.04 LTS | `jammy` |
-| 24.04 LTS | `noble` |
-| 25.04 | `plucky` |
-| 25.10 | `questing` |
-| 26.04 LTS | `resolute` |
+On 25.04 / 25.10 the PPA has **no** series: install a `.deb` built locally/CI, or use
+the nearest published series (`noble` / `resolute`) if appropriate.
 
 - `Build-Depends: debhelper (>= 12)` (available since focal).
-- On the PPA, Launchpad **builds once per series** (each release uses its own libc).
-- Each series is published as `1.2.0-1~SERIES1` (e.g. `1.2.0-1~jammy1`).
+- PPA publishes `1.5.0-1~SERIES1` (e.g. `1.5.0-1~jammy1`) for uploadable series only.
+
+### Shell completions
+
+```bash
+# bash
+source completions/apt-downgrade.bash
+# zsh
+source completions/apt-downgrade.zsh
+```
+
+### JSON plan schema (stable fields)
+
+All modes emit `"schema_version": 1` and `"mode"` (`package` | `phasing` | `proposed` | `release`).
+Package mode includes `current`/`downgrade` (single pair) plus `maps` and `packages`.
+Phasing adds `pending` when relevant. Proposed lists packages whose installed
+version comes from `*-proposed` or nightly. Release includes `from`, `to`,
+`third_party_sources`, and per-package `action` (`pin` | `remove` | `blocked`).
 
 ## PPA: Ubuntu Tools
 
@@ -178,7 +219,7 @@ Requires the local helper `scripts/ppa-release-series.sh` (gitignored).
 sudo apt install devscripts dput
 export SHARED_KEYS=/path/to/_shared-keys   # optional
 
-# Build + sign for focal jammy noble plucky questing resolute
+# Build + sign for focal jammy noble resolute stonking
 make ppa-series
 
 # Sign and upload everything to the PPA
@@ -226,3 +267,9 @@ process and is **not** required: https://www.debian.org/devel/join/newmaint
 
 - Automated tests **never** perform a real downgrade.
 - Do not run `make upload` / `dput` until the `.changes` file is signed.
+
+## Donations
+
+If this tool helps you, you can support the work here:
+
+[https://cafecito.app/alanjmrt94](https://cafecito.app/alanjmrt94)
