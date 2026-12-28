@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +16,7 @@
 #include <unistd.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.0"
+#define APT_DOWNGRADE_VERSION "1.5.1"
 #endif
 
 typedef struct {
@@ -42,6 +43,227 @@ static int ends_with(const char *s, const char *suf) {
     size_t ls = strlen(s);
     size_t lf = strlen(suf);
     return ls >= lf && strcmp(s + ls - lf, suf) == 0;
+}
+
+static char g_probe_root[PATH_MAX];
+static int g_probe_active = 0;
+
+static int copy_file(const char *src, const char *dst) {
+    FILE *in = fopen(src, "r");
+    FILE *out;
+    char buf[4096];
+    size_t n;
+    if (!in) {
+        return -1;
+    }
+    out = fopen(dst, "w");
+    if (!out) {
+        fclose(in);
+        return -1;
+    }
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            fclose(in);
+            fclose(out);
+            return -1;
+        }
+    }
+    fclose(in);
+    fclose(out);
+    return 0;
+}
+
+/* Si os-release es symlink, escribe/restaura el destino y deja el enlace. */
+static int os_release_write_path(const char *os_path, char *out, size_t out_len) {
+    struct stat st;
+    if (lstat(os_path, &st) == 0 && S_ISLNK(st.st_mode)) {
+        char resolved[PATH_MAX];
+        if (!realpath(os_path, resolved)) {
+            return -1;
+        }
+        if (strlen(resolved) >= out_len) {
+            return -1;
+        }
+        snprintf(out, out_len, "%s", resolved);
+        return 0;
+    }
+    if (strlen(os_path) >= out_len) {
+        return -1;
+    }
+    snprintf(out, out_len, "%s", os_path);
+    return 0;
+}
+
+static int remove_tree(const char *path) {
+    struct stat st;
+    DIR *dir;
+    struct dirent *ent;
+    if (lstat(path, &st) != 0) {
+        return 0;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return unlink(path);
+    }
+    dir = opendir(path);
+    if (!dir) {
+        return -1;
+    }
+    while ((ent = readdir(dir)) != NULL) {
+        char child[PATH_MAX];
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) {
+            continue;
+        }
+        if (snprintf(child, sizeof(child), "%s/%s", path, ent->d_name) >=
+            (int)sizeof(child)) {
+            closedir(dir);
+            return -1;
+        }
+        if (remove_tree(child) != 0) {
+            closedir(dir);
+            return -1;
+        }
+    }
+    closedir(dir);
+    return rmdir(path);
+}
+
+static void cleanup_target_probe(void) {
+    if (!g_probe_active) {
+        return;
+    }
+    if (strstr(g_probe_root, "apt-downgrade-probe-") != NULL) {
+        remove_tree(g_probe_root);
+    }
+    g_probe_root[0] = '\0';
+    g_probe_active = 0;
+}
+
+static int pkg_name_safe(const char *name) {
+    size_t i;
+    if (!name || name[0] == '\0') {
+        return 0;
+    }
+    for (i = 0; name[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)name[i];
+        if (!(isalnum(c) || c == '+' || c == '.' || c == '-' || c == ':')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int repo_has_suite(const char *repo, const char *codename) {
+    size_t n = strlen(codename);
+    const char *p = repo;
+    while ((p = strstr(p, codename)) != NULL) {
+        char before = (p == repo) ? ' ' : p[-1];
+        char after = p[n];
+        int before_ok = (before == ' ' || before == '/' || before == ':' ||
+                         before == '\t');
+        int after_ok = (after == '/' || after == '-' || after == ' ' ||
+                        after == '\0' || after == '\n');
+        if (before_ok && after_ok) {
+            return 1;
+        }
+        p += n;
+    }
+    return 0;
+}
+
+/* Lists apt aisladas de la serie destino; las claves del host se conservan. */
+static int prepare_target_probe(const char *codename) {
+    const char *tmp = getenv("TMPDIR");
+    char tmpl[PATH_MAX];
+    FILE *fp;
+    char cmd[PATH_MAX * 4 + 256];
+    char path[PATH_MAX + 64];
+    int n;
+
+    if (!tmp || tmp[0] == '\0') {
+        tmp = "/tmp";
+    }
+    if (strchr(tmp, '\'') || strchr(tmp, ' ')) {
+        return -1;
+    }
+    if (snprintf(tmpl, sizeof(tmpl), "%s/apt-downgrade-probe-XXXXXX", tmp) >=
+        (int)sizeof(tmpl)) {
+        return -1;
+    }
+    if (!mkdtemp(tmpl)) {
+        return -1;
+    }
+    if (strlen(tmpl) + 32 >= PATH_MAX) {
+        rmdir(tmpl);
+        return -1;
+    }
+    snprintf(g_probe_root, sizeof(g_probe_root), "%s", tmpl);
+    g_probe_active = 1;
+
+    n = snprintf(path, sizeof(path), "%s/lists", g_probe_root);
+    if (n < 0 || n >= (int)sizeof(path) || mkdir(path, 0755) != 0) {
+        cleanup_target_probe();
+        return -1;
+    }
+    n = snprintf(path, sizeof(path), "%s/lists/partial", g_probe_root);
+    if (n < 0 || n >= (int)sizeof(path) || mkdir(path, 0755) != 0) {
+        cleanup_target_probe();
+        return -1;
+    }
+    n = snprintf(path, sizeof(path), "%s/sourceparts", g_probe_root);
+    if (n < 0 || n >= (int)sizeof(path) || mkdir(path, 0755) != 0) {
+        cleanup_target_probe();
+        return -1;
+    }
+    n = snprintf(path, sizeof(path), "%s/cache", g_probe_root);
+    if (n < 0 || n >= (int)sizeof(path) || mkdir(path, 0755) != 0) {
+        cleanup_target_probe();
+        return -1;
+    }
+    n = snprintf(path, sizeof(path), "%s/cache/archives", g_probe_root);
+    if (n > 0 && n < (int)sizeof(path)) {
+        mkdir(path, 0755);
+    }
+    n = snprintf(path, sizeof(path), "%s/cache/archives/partial", g_probe_root);
+    if (n > 0 && n < (int)sizeof(path)) {
+        mkdir(path, 0755);
+    }
+
+    n = snprintf(path, sizeof(path), "%s/sources.list", g_probe_root);
+    if (n < 0 || n >= (int)sizeof(path)) {
+        cleanup_target_probe();
+        return -1;
+    }
+    fp = fopen(path, "w");
+    if (!fp) {
+        cleanup_target_probe();
+        return -1;
+    }
+    fprintf(fp,
+            "deb http://archive.ubuntu.com/ubuntu %s main restricted universe "
+            "multiverse\n"
+            "deb http://archive.ubuntu.com/ubuntu %s-updates main restricted "
+            "universe multiverse\n"
+            "deb http://security.ubuntu.com/ubuntu %s-security main restricted "
+            "universe multiverse\n",
+            codename, codename, codename);
+    fclose(fp);
+
+    n = snprintf(cmd, sizeof(cmd),
+                 "apt-get -o Dir::Etc::sourcelist=%s/sources.list "
+                 "-o Dir::Etc::sourceparts=%s/sourceparts "
+                 "-o Dir::State::lists=%s/lists "
+                 "-o Dir::Cache=%s/cache "
+                 "update >/dev/null 2>&1",
+                 g_probe_root, g_probe_root, g_probe_root, g_probe_root);
+    if (n < 0 || n >= (int)sizeof(cmd)) {
+        cleanup_target_probe();
+        return -1;
+    }
+    if (system(cmd) != 0) {
+        cleanup_target_probe();
+        return -1;
+    }
+    return 0;
 }
 
 static int classify_source_file(const char *path, int *is_ubuntu_out) {
@@ -214,7 +436,7 @@ static int restore_sources(const ModeMessages *mm) {
             }
             memcpy(orig, bak, bl - suf);
             orig[bl - suf] = '\0';
-            unlink(orig);
+            /* rename pisa el original; no hacer unlink antes */
             if (rename(bak, orig) == 0) {
                 restored++;
             }
@@ -228,23 +450,25 @@ static int restore_sources(const ModeMessages *mm) {
     char list_orig[576];
     snprintf(list_orig, sizeof(list_orig), "%s/sources.list", base);
     if (access(list_bak, F_OK) == 0) {
-        unlink(list_orig);
         if (rename(list_bak, list_orig) == 0) {
             restored++;
         }
     }
 
-    /* Restaurar identidad si el apply la reescribió */
+    /* Restaurar identidad si el apply la reescribió.
+     * Si /etc/os-release es symlink, se restaura el destino y se deja el enlace. */
     {
         const char *os_path = getenv("APT_DOWNGRADE_OS_RELEASE");
         char bak[640];
+        char target[PATH_MAX];
         if (!os_path || os_path[0] == '\0') {
             os_path = "/etc/os-release";
         }
         snprintf(bak, sizeof(bak), "%s.apt-downgrade.bak", os_path);
         if (access(bak, F_OK) == 0) {
-            unlink(os_path);
-            if (rename(bak, os_path) == 0) {
+            if (os_release_write_path(os_path, target, sizeof(target)) == 0 &&
+                copy_file(bak, target) == 0) {
+                unlink(bak);
                 restored++;
             }
         }
@@ -329,19 +553,35 @@ static int write_pin(const char *codename, char *out_path, size_t out_len) {
     return 0;
 }
 
-/* Probe target suite version via apt-cache madison; fixture via POLICY-like env. */
+/* Probe target suite via isolated madison lists; fixture via env. */
 static int target_has_package(const char *name, const char *codename,
                               char *ver_out, size_t ver_len) {
     const char *probe = getenv("APT_DOWNGRADE_RELEASE_PROBE_CMD");
     char *out = NULL;
     int st;
+    if (!pkg_name_safe(name)) {
+        return 0;
+    }
     if (probe && probe[0] != '\0') {
         setenv("PACKAGE", name, 1);
         setenv("TARGET_SUITE", codename, 1);
         st = apt_util_run_capture_timeout(probe, &out);
     } else {
-        char cmd[512];
-        snprintf(cmd, sizeof(cmd), "apt-cache madison %s 2>/dev/null", name);
+        char cmd[PATH_MAX * 4 + 128];
+        int ncmd;
+        if (!g_probe_active) {
+            return 0;
+        }
+        ncmd = snprintf(cmd, sizeof(cmd),
+                 "apt-cache -o Dir::Etc::sourcelist=%s/sources.list "
+                 "-o Dir::Etc::sourceparts=%s/sourceparts "
+                 "-o Dir::State::lists=%s/lists "
+                 "-o Dir::Cache=%s/cache "
+                 "madison %s 2>/dev/null",
+                 g_probe_root, g_probe_root, g_probe_root, g_probe_root, name);
+        if (ncmd < 0 || ncmd >= (int)sizeof(cmd)) {
+            return 0;
+        }
         st = apt_util_run_capture_timeout(cmd, &out);
     }
     if (st < 0 || !out) {
@@ -349,7 +589,7 @@ static int target_has_package(const char *name, const char *codename,
         return 0;
     }
 
-    /* Lines: pkg | version | repo — look for codename in repo field */
+    /* Lines: pkg | version | repo — suite token in repo field */
     char *line = out;
     int found = 0;
     while (line && *line) {
@@ -357,7 +597,7 @@ static int target_has_package(const char *name, const char *codename,
         if (nl) {
             *nl = '\0';
         }
-        if (strstr(line, codename) != NULL) {
+        if (repo_has_suite(line, codename)) {
             /* version between first and second | */
             char *p1 = strchr(line, '|');
             if (p1) {
@@ -585,6 +825,20 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
         return EXIT_FAILURE;
     }
 
+    {
+        const char *probe = getenv("APT_DOWNGRADE_RELEASE_PROBE_CMD");
+        if (!probe || probe[0] == '\0') {
+            if (prepare_target_probe(to) != 0) {
+                fprintf(stderr, "%s", mm->release_probe_empty);
+                free(installed);
+                free(sources);
+                free(include);
+                free(exclude);
+                return EXIT_FAILURE;
+            }
+        }
+    }
+
     PlanItem *items = NULL;
     size_t n_items = 0;
     size_t cap_items = 0;
@@ -602,6 +856,7 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
             PlanItem *tmp = realloc(items, cap_items * sizeof(PlanItem));
             if (!tmp) {
                 fprintf(stderr, "%s", msg->err_oom);
+                cleanup_target_probe();
                 free(items);
                 free(installed);
                 free(sources);
@@ -632,6 +887,7 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
         }
         n_items++;
     }
+    cleanup_target_probe();
 
     if (json_out) {
         printf("{\n  \"schema_version\": 1,\n  \"mode\": \"release\",\n");
@@ -696,6 +952,15 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
     }
     if (!any_pin) {
         printf("%s", mm->release_probe_empty);
+        if (!dry_run || apply_requested) {
+            fprintf(stderr, "%s", mm->release_probe_empty);
+            free(items);
+            free(installed);
+            free(sources);
+            free(include);
+            free(exclude);
+            return EXIT_FAILURE;
+        }
     }
 
     printf("%s", mm->release_remove);
@@ -812,6 +1077,7 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
     }
 
     /* Simulate real pin/remove plan before mutating packages */
+    if (!apply_failed) {
     printf("%s", mm->simulate_header);
     for (size_t i = 0; i < n_items; ++i) {
         char cmd[640];
@@ -866,17 +1132,20 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
         }
     }
 
-    if (system("apt-get -y dist-upgrade --allow-downgrades") != 0) {
+    if (!apply_failed &&
+        system("apt-get -y dist-upgrade --allow-downgrades") != 0) {
         fprintf(stderr, msg->err_status, 1);
         apply_failed = 1;
     }
+    } /* !apply_failed after apt-get update */
 
-    /* Identidad: backup + reescritura de os-release hacia la serie destino */
-    {
+    /* Identidad solo si el apply no falló. Escribe el destino real del symlink. */
+    if (!apply_failed) {
         const char *os_path = getenv("APT_DOWNGRADE_OS_RELEASE");
         const char *ver = apt_util_series_version_id(to);
         const char *pretty = apt_util_series_pretty(to);
         char bak[640];
+        char target[PATH_MAX];
         FILE *in;
         FILE *outf;
 
@@ -896,9 +1165,11 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
             }
             fclose(in);
         }
-        outf = fopen(os_path, "w");
-        if (outf && ver && pretty) {
-            {
+        if (os_release_write_path(os_path, target, sizeof(target)) != 0) {
+            apply_failed = 1;
+        } else {
+            outf = fopen(target, "w");
+            if (outf && ver && pretty) {
                 int lts = (strcmp(to, "focal") == 0 || strcmp(to, "jammy") == 0 ||
                            strcmp(to, "noble") == 0 ||
                            strcmp(to, "resolute") == 0);
@@ -915,14 +1186,14 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
                         "UBUNTU_CODENAME=%s\n",
                         ver, lts ? " LTS" : "", ver, ver, lts ? " LTS" : "",
                         pretty, to, to);
+                fclose(outf);
+                apt_util_log_apply("rewrite os-release");
+            } else if (outf) {
+                fclose(outf);
+                apply_failed = 1;
+            } else {
+                apply_failed = 1;
             }
-            fclose(outf);
-            apt_util_log_apply("rewrite os-release");
-        } else if (outf) {
-            fclose(outf);
-            apply_failed = 1;
-        } else {
-            apply_failed = 1;
         }
     }
 

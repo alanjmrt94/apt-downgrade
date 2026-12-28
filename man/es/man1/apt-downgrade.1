@@ -1,4 +1,4 @@
-.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.0" "Órdenes de usuario"
+.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.1" "Órdenes de usuario"
 .SH NOMBRE
 apt-downgrade \- bajar paquetes instalados (versión, phasing, proposed o release)
 .SH SINOPSIS
@@ -52,6 +52,8 @@ es
 y puede romper Ubuntu.
 Planifica el paso a una serie anterior
 (\fB\-\-to\fR).
+Consulta paquetes con lists apt aisladas de la serie destino.
+El apply aborta si ese probe no encuentra paquetes.
 Por defecto es dry\-run; aplicar exige
 .B \-\-i\-understand\-this\-can\-break\-ubuntu
 y root

@@ -1,7 +1,7 @@
 # Makefile para apt-downgrade
 
 PACKAGE_NAME = apt-downgrade
-VERSION = 1.5.0
+VERSION = 1.5.1
 DEB_VERSION = 1
 FULL_VERSION = $(VERSION)-$(DEB_VERSION)
 

@@ -11,7 +11,7 @@ Command-line tool to downgrade packages on Ubuntu/Debian.
 - **release** (experimental): plan a move toward an older Ubuntu series.
 - **proposed**: roll back packages installed from `*-proposed` or nightly pockets.
 
-**Version:** 1.5.0 — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI.
+**Version:** 1.5.1 — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI.
 
 ## Usage
 
@@ -61,6 +61,10 @@ Localized man page example: `man -L es 1 apt-downgrade`.
 `release` can break Ubuntu (glibc, kernel, Mesa, boot). It stays in dry-run unless
 you pass `--apply` **and** `--i-understand-this-can-break-ubuntu` (plus root).
 Essential packages are not auto-removed unless `--allow-essential-changes`.
+The planner probes package availability with isolated apt lists of the **target**
+suite, not the current series. Apply aborts if that probe finds no packages.
+Identity rewrite is skipped if apply fails. `--restore-sources` keeps the Ubuntu
+`/etc/os-release` symlink and restores the target file content.
 
 ## Local development
 
@@ -82,7 +86,7 @@ make test           # fixture tests (does not modify the system)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # install to /usr/bin (use DESTDIR=... for staging)
 make uninstall
-make package        # creates dist/apt-downgrade_1.5.0-1_amd64.deb
+make package        # creates dist/apt-downgrade_1.5.1-1_amd64.deb
 make deb            # debhelper binary package → dist/
 make deb-src        # source package → dist/
 make sign           # sign the .changes in dist/
@@ -112,7 +116,7 @@ It does **not** upload to the PPA (use `make ppa-series-upload` locally with you
 Install the local `.deb` (only if you want):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.0-1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.1-1_amd64.deb
 ```
 
 ### Language
@@ -183,7 +187,7 @@ On 25.04 / 25.10 the PPA has **no** series: install a `.deb` built locally/CI, o
 the nearest published series (`noble` / `resolute`) if appropriate.
 
 - `Build-Depends: debhelper (>= 12)` (available since focal).
-- PPA publishes `1.5.0-1~SERIES1` (e.g. `1.5.0-1~jammy1`) for uploadable series only.
+- PPA publishes `1.5.1-1~SERIES1` (e.g. `1.5.1-1~jammy1`) for uploadable series only.
 
 ### Shell completions
 

@@ -383,6 +383,27 @@ grep -q 'example.com' "$RESTORE_ROOT/sources.list.d/extra.list" && PASS=$((PASS 
   FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore bak content";
 }
 
+# restore os-release: keep Ubuntu-style symlink, restore destination content
+OSREL_DIR="${ROOT_DIR}/tmp/restore-osrel"
+rm -rf "$OSREL_DIR"
+mkdir -p "$OSREL_DIR"
+echo "VERSION_CODENAME=resolute" >"$OSREL_DIR/usr-lib-os-release"
+ln -s usr-lib-os-release "$OSREL_DIR/os-release"
+echo "VERSION_CODENAME=noble" >"$OSREL_DIR/usr-lib-os-release"
+echo "VERSION_CODENAME=resolute" >"$OSREL_DIR/os-release.apt-downgrade.bak"
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL_DIR/os-release" \
+  APT_DOWNGRADE_SOURCES_DIR="$RESTORE_ROOT" LC_ALL=C LANG=C \
+  "$BIN" release --restore-sources
+test -L "$OSREL_DIR/os-release" && PASS=$((PASS + 1)) || {
+  FAIL=$((FAIL + 1)); echo "FAIL: restore broke os-release symlink";
+}
+grep -q 'VERSION_CODENAME=resolute' "$OSREL_DIR/usr-lib-os-release" && PASS=$((PASS + 1)) || {
+  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore os-release target content";
+}
+test ! -f "$OSREL_DIR/os-release.apt-downgrade.bak" && PASS=$((PASS + 1)) || {
+  FAIL=$((FAIL + 1)); echo "FAIL: os-release bak leftover after restore";
+}
+
 echo "== Tests sanitización (trackeados) =="
 assert_exit 0 "${ROOT_DIR}/scripts/ci-check-sanitized-docs.sh"
 assert_stdout_contains "Sanitized-docs OK"

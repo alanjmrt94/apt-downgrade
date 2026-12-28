@@ -11,7 +11,7 @@ Herramienta de línea de comandos para hacer downgrade de paquetes en Ubuntu/Deb
 - **release** (experimental): plan hacia una release Ubuntu anterior.
 - **proposed**: revertir paquetes instalados desde `*-proposed` o pockets nightly.
 
-**Versión:** 1.5.0 — phasing, rollback proposed/nightly, release experimental, stonking, completions, CI sanitización.
+**Versión:** 1.5.1 — phasing, rollback proposed/nightly, release experimental, stonking, completions, CI sanitización.
 
 ## Uso
 
@@ -61,6 +61,10 @@ Man en español: `man -L es 1 apt-downgrade`.
 `release` puede romper Ubuntu. Queda en dry-run salvo `--apply` **y**
 `--i-understand-this-can-break-ubuntu` (más root). Los essential no se
 eliminan solos salvo `--allow-essential-changes`.
+El planner consulta paquetes con lists apt aisladas de la serie **destino**,
+no de la serie actual. El apply aborta si ese probe no encuentra paquetes.
+Si el apply falla, no reescribe la identidad. `--restore-sources` conserva el
+symlink de `/etc/os-release` y restaura el contenido del archivo destino.
 
 ## Desarrollo local
 
@@ -82,7 +86,7 @@ make test           # tests con fixtures (sin tocar el sistema)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # instala en /usr/bin (usar DESTDIR=... para staging)
 make uninstall
-make package        # genera dist/apt-downgrade_1.5.0-1_amd64.deb
+make package        # genera dist/apt-downgrade_1.5.1-1_amd64.deb
 make deb            # paquete binario con debhelper → dist/
 make deb-src        # paquete fuente → dist/
 make sign           # firma el .changes en dist/
@@ -111,7 +115,7 @@ No sube al PPA (eso sigue siendo `make ppa-series-upload` en local con tu GPG).
 Instalar el `.deb` local (solo si lo querés):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.0-1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.1-1_amd64.deb
 ```
 
 ### Idioma
@@ -182,7 +186,7 @@ En 25.04 / 25.10 el PPA **no** tiene serie: usá un `.deb` local/CI o la serie
 publicada más cercana (`noble` / `resolute`) si aplica.
 
 - `Build-Depends: debhelper (>= 12)` (disponible desde focal).
-- El PPA publica `1.5.0-1~SERIE1` solo para series uploadables.
+- El PPA publica `1.5.1-1~SERIE1` solo para series uploadables.
 
 ### Completions
 

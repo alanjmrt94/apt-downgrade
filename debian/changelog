@@ -1,3 +1,12 @@
+apt-downgrade (1.5.1-1) resolute; urgency=medium
+
+  * Probe the target suite with isolated apt lists instead of current madison.
+  * Abort release apply when the target probe finds no packages.
+  * Do not rewrite os-release after a failed apply.
+  * Restore os-release content without replacing the Ubuntu symlink.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Mon, 28 Dec 2026 20:25:00 -0300
+
 apt-downgrade (1.5.0-1) resolute; urgency=medium
 
   * Add proposed mode: roll back packages installed from proposed/nightly.

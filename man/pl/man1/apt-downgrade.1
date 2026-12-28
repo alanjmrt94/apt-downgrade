@@ -1,4 +1,4 @@
-.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.0" "Polecenia użytkownika"
+.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.1" "Polecenia użytkownika"
 .SH NAME
 apt-downgrade \- downgrade installed packages (by version, phasing, or release)
 .SH SYNOPSIS
@@ -49,6 +49,8 @@ and may break Ubuntu.
 It plans a move toward an older Ubuntu series
 (\fB\-\-to\fR): comment third\-party sources, pin packages available in the
 target suite, and remove Ubuntu packages missing there.
+Availability is probed with isolated apt lists of the target suite.
+Apply aborts if that probe finds no packages.
 Default is dry\-run; applying requires
 .B \-\-i\-understand\-this\-can\-break\-ubuntu
 and root (use
