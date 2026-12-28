@@ -1,0 +1,8 @@
+demo-pending:
+  Installed: 1.0.0-1
+  Candidate: 2.0.0-1ubuntu2
+  Version table:
+     2.0.0-1ubuntu2 500 (phased 15%)
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+ *** 1.0.0-1 100
+        100 /var/lib/dpkg/status

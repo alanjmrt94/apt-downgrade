@@ -1,0 +1,3 @@
+NAME="Ubuntu"
+VERSION_CODENAME=stonking
+ID=ubuntu

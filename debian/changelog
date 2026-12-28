@@ -1,3 +1,33 @@
+apt-downgrade (1.5.0-1) resolute; urgency=medium
+
+  * Add proposed mode: roll back packages installed from proposed/nightly.
+  * Recognize Ubuntu 26.10 (stonking) in release series lists.
+  * Release apply keeps target sources/pin and rewrites os-release identity.
+  * Keep fix-downgrades.sh as a local helper (not packaged).
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Mon, 28 Dec 2026 15:30:00 -0300
+
+apt-downgrade (1.4.0-1) resolute; urgency=medium
+
+  * Phasing: --show-pending, --hold-phased/--unhold, glob filters, progress.
+  * Release hardening: plan simulate, mirror check, temp pin cleanup,
+    empty-probe warning, partial-state messaging.
+  * Completions (bash/zsh), apply log, CMD_TIMEOUT, docs sanitization CI check.
+  * mode_msgs EN/ES/PT/FR/DE; man locales synced for new modes.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Sat, 17 Oct 2026 14:45:00 -0300
+
+apt-downgrade (1.3.0-1) resolute; urgency=medium
+
+  * Add phasing mode (roll back packages on phased updates).
+  * Add experimental release mode (plan toward older Ubuntu series).
+  * Support multiple --current/--downgrade pairs and --map.
+  * PPA upload series: focal jammy noble resolute only (Launchpad
+    rejects plucky/questing); CI may still build those series.
+  * JSON schema_version; include/exclude filters; release safety flags.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Sat, 17 Oct 2026 14:30:00 -0300
+
 apt-downgrade (1.2.0-1) resolute; urgency=medium
 
   * Add --json plan output (implies dry-run; English keys).

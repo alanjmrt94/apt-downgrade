@@ -1,0 +1,11 @@
+demo-proposed:
+  Installed: 2.0.0-1ubuntu2
+  Candidate: 2.0.0-1ubuntu2
+  Version table:
+ *** 2.0.0-1ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute-proposed/universe amd64 Packages
+        100 /var/lib/dpkg/status
+     2.0.0-1ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/universe amd64 Packages
+     2.0.0-1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/universe amd64 Packages

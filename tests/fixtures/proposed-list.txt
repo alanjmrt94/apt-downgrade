@@ -1,0 +1,2 @@
+demo-proposed/resolute-proposed,now 2.0.0-1ubuntu2 amd64 [installed]
+demo-ok/resolute,now 1.0.0-1 amd64 [installed]

@@ -1,0 +1,7 @@
+libc6:
+  Installed: 2.39-0ubuntu8
+  Candidate: 2.39-0ubuntu8
+  Version table:
+ *** 2.39-0ubuntu8 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+        100 /var/lib/dpkg/status

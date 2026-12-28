@@ -1,7 +1,7 @@
 # Makefile para apt-downgrade
 
 PACKAGE_NAME = apt-downgrade
-VERSION = 1.2.0
+VERSION = 1.5.0
 DEB_VERSION = 1
 FULL_VERSION = $(VERSION)-$(DEB_VERSION)
 
@@ -27,14 +27,17 @@ CFLAGS ?= -Wall -Wextra -O2
 CFLAGS += -DAPT_DOWNGRADE_VERSION=\"$(VERSION)\"
 LDFLAGS =
 
-SOURCES = $(SRC_DIR)/main.c $(SRC_DIR)/i18n.c
+SOURCES = $(SRC_DIR)/main.c $(SRC_DIR)/i18n.c $(SRC_DIR)/mode_msgs.c \
+	$(SRC_DIR)/apt_util.c $(SRC_DIR)/phasing.c $(SRC_DIR)/proposed.c \
+	$(SRC_DIR)/release.c
 TARGET = $(BUILD_DIR)/$(PACKAGE_NAME)
 
 PREFIX ?= /usr
 BINDIR = $(PREFIX)/bin
 
-# Ubuntu 20.04 → 26.x (LTS + intermedias + 26.04). Override: SERIES="jammy noble"
-PPA_SERIES ?= focal jammy noble plucky questing resolute
+# Series publicables en Launchpad PPA (plucky/questing obsolete para upload).
+# Override: SERIES="jammy noble". CI puede seguir buildeando plucky/questing.
+PPA_SERIES ?= focal jammy noble resolute stonking
 
 .PHONY: all clean clean-build build package install uninstall test \
 	deb deb-src sign upload ppa-release ppa-series ppa-series-upload \
@@ -132,6 +135,9 @@ package: clean-build build
 		echo "Description: Downgrade installed packages on Ubuntu/Debian"; \
 		echo " Command-line tool to find installed packages matching an exact"; \
 		echo " version and downgrade them to a target version via apt."; \
+		echo " ."; \
+		echo " Also supports phasing rollback and an experimental"; \
+		echo " release-downgrade planner."; \
 	} > $(BUILD_DIR)/package/DEBIAN/control
 	@cd $(BUILD_DIR)/package && find usr -type f -exec md5sum {} \; > DEBIAN/md5sums
 	@dpkg-deb --root-owner-group --build $(BUILD_DIR)/package $(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_amd64.deb

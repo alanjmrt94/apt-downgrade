@@ -87,6 +87,9 @@ assert_stdout_contains "apt-downgrade"
 assert_stdout_contains "Usage:"
 assert_stdout_contains "--dry-run"
 assert_stdout_contains "--json"
+assert_stdout_contains "Commands:"
+assert_stdout_contains "phasing"
+assert_stdout_contains "release"
 assert_stdout_contains "Examples:"
 assert_stdout_contains "man apt-downgrade"
 
@@ -204,6 +207,185 @@ assert_stdout_contains "Usage:"
 
 assert_exit 0 env LC_ALL=C LANG=fi_FI.UTF-8 "$BIN" --help
 assert_stdout_contains "Usage:"
+
+echo "== Tests multi-pair / map =="
+
+assert_exit 0 "$BIN" --map 1.2.3-1=1.0.0-1 --dry-run
+assert_stdout_contains "demo-tool=1.0.0-1"
+assert_stdout_contains "demo-lib=1.0.0-1"
+
+assert_exit 0 "$BIN" --current 1.2.3-1 --downgrade 1.0.0-1 \
+  --current 23.13.9-8ubuntu5.2 --downgrade 23.0.0 --dry-run
+assert_stdout_contains "demo-tool=1.0.0-1"
+assert_stdout_contains "accountsservice=23.0.0"
+
+echo "== Tests phasing =="
+
+PHASE_LIST="${ROOT_DIR}/tests/fixtures/phased-list.txt"
+POLICY_CMD="${ROOT_DIR}/tests/fixtures/policy-cmd.sh"
+chmod +x "$POLICY_CMD"
+
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" LC_ALL=C LANG=C \
+  "$BIN" phasing --dry-run
+assert_stdout_contains "demo-phased"
+assert_stdout_contains "2.0.0-1ubuntu2"
+assert_stdout_contains "2.0.0-1ubuntu1"
+assert_stdout_contains "phased 40"
+assert_stdout_contains "Dry-run mode"
+assert_stdout_not_contains "demo-ok="
+
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" LC_ALL=C LANG=C \
+  "$BIN" phasing --json
+assert_stdout_contains '"mode": "phasing"'
+assert_stdout_contains '"phased_percent": 40'
+assert_stdout_contains '"downgrade": "2.0.0-1ubuntu1"'
+
+echo "== Tests release (fixtures, dry-run) =="
+
+OSREL="${ROOT_DIR}/tests/fixtures/os-release-resolute.txt"
+SRCDIR="${ROOT_DIR}/tests/fixtures/sources"
+PROBE="${ROOT_DIR}/tests/fixtures/release-probe.sh"
+chmod +x "$PROBE"
+REL_LIST="${ROOT_DIR}/tests/fixtures/apt-list-sample.txt"
+
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL" LC_ALL=C LANG=C \
+  "$BIN" release --list-targets
+assert_stdout_contains "noble"
+assert_stdout_contains "jammy"
+assert_stdout_contains "focal"
+assert_stdout_contains "from resolute"
+assert_stdout_not_contains "  - resolute"
+
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL" \
+  APT_DOWNGRADE_SOURCES_DIR="$SRCDIR" \
+  APT_DOWNGRADE_LIST_CMD="cat ${REL_LIST}" \
+  APT_DOWNGRADE_RELEASE_PROBE_CMD="$PROBE" \
+  LC_ALL=C LANG=C \
+  "$BIN" release --to noble --dry-run
+assert_stdout_contains "EXPERIMENTAL"
+assert_stdout_contains "third-party.list"
+assert_stdout_contains "demo-tool=1.0.0-1"
+assert_stdout_contains "Dry-run mode"
+
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL" \
+  APT_DOWNGRADE_SOURCES_DIR="$SRCDIR" \
+  APT_DOWNGRADE_LIST_CMD="cat ${REL_LIST}" \
+  APT_DOWNGRADE_RELEASE_PROBE_CMD="$PROBE" \
+  LC_ALL=C LANG=C \
+  "$BIN" release --to noble --json
+assert_stdout_contains '"mode": "release"'
+assert_stdout_contains '"to": "noble"'
+assert_stdout_contains '"action": "pin"'
+
+assert_exit 1 env APT_DOWNGRADE_OS_RELEASE="$OSREL" \
+  APT_DOWNGRADE_FORCE_NONROOT=1 \
+  APT_DOWNGRADE_SOURCES_DIR="$SRCDIR" \
+  APT_DOWNGRADE_LIST_CMD="cat ${REL_LIST}" \
+  APT_DOWNGRADE_RELEASE_PROBE_CMD="$PROBE" \
+  LC_ALL=C LANG=C \
+  "$BIN" release --to noble --apply --yes
+assert_stderr_contains "i-understand-this-can-break-ubuntu"
+
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="${ROOT_DIR}/tests/fixtures/os-release-stonking.txt" \
+  LC_ALL=C LANG=C \
+  "$BIN" release --list-targets
+assert_stdout_contains "from stonking"
+assert_stdout_contains "resolute"
+
+PROP_LIST="${ROOT_DIR}/tests/fixtures/proposed-list.txt"
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PROP_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" \
+  APT_DOWNGRADE_OS_RELEASE="$OSREL" LC_ALL=C LANG=C \
+  "$BIN" proposed --dry-run
+assert_stdout_contains "demo-proposed"
+assert_stdout_contains "2.0.0-1ubuntu2"
+assert_stdout_contains "2.0.0-1ubuntu1"
+assert_stdout_contains "Dry-run mode"
+assert_stdout_not_contains "demo-ok="
+
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PROP_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" \
+  APT_DOWNGRADE_OS_RELEASE="$OSREL" LC_ALL=C LANG=C \
+  "$BIN" proposed --json
+assert_stdout_contains '"mode": "proposed"'
+assert_stdout_contains '"downgrade": "2.0.0-1ubuntu1"'
+
+assert_exit 1 "$BIN" not-a-command
+assert_stderr_contains "unknown command"
+
+echo "== Tests glob / pending / essential / write-plan / restore =="
+
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" LC_ALL=C LANG=C \
+  "$BIN" phasing --include 'demo-ph*' --dry-run
+assert_stdout_contains "demo-phased"
+assert_stdout_not_contains "demo-lib="
+
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" LC_ALL=C LANG=C \
+  "$BIN" phasing --show-pending --dry-run
+assert_stdout_contains "Pending phased"
+assert_stdout_contains "demo-pending"
+
+assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
+  APT_DOWNGRADE_POLICY_CMD="${POLICY_CMD}" LC_ALL=C LANG=C \
+  "$BIN" phasing --hold-phased --dry-run
+assert_stdout_contains "apt-mark hold demo-phased"
+
+PROBE_EMPTY="${ROOT_DIR}/tests/fixtures/release-probe-empty.sh"
+chmod +x "$PROBE_EMPTY"
+ESS_LIST="${ROOT_DIR}/tests/fixtures/phased-list.txt"
+
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL" \
+  APT_DOWNGRADE_SOURCES_DIR="$SRCDIR" \
+  APT_DOWNGRADE_LIST_CMD="cat ${ESS_LIST}" \
+  APT_DOWNGRADE_RELEASE_PROBE_CMD="$PROBE_EMPTY" \
+  APT_DOWNGRADE_SKIP_MIRROR_CHECK=1 \
+  LC_ALL=C LANG=C \
+  "$BIN" release --to noble --dry-run --include libc6
+assert_stdout_contains "blocked essential"
+assert_stdout_contains "libc6"
+
+PLAN_OUT="${ROOT_DIR}/tmp/test-release-plan.sh"
+mkdir -p "${ROOT_DIR}/tmp"
+rm -f "$PLAN_OUT"
+assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL" \
+  APT_DOWNGRADE_SOURCES_DIR="$SRCDIR" \
+  APT_DOWNGRADE_LIST_CMD="cat ${REL_LIST}" \
+  APT_DOWNGRADE_RELEASE_PROBE_CMD="$PROBE" \
+  APT_DOWNGRADE_SKIP_MIRROR_CHECK=1 \
+  LC_ALL=C LANG=C \
+  "$BIN" release --to noble --dry-run --write-plan "$PLAN_OUT"
+assert_stdout_contains "Plan written"
+test -f "$PLAN_OUT"
+grep -q 'apt-get install --allow-downgrades' "$PLAN_OUT" && PASS=$((PASS + 1)) || {
+  FAIL=$((FAIL + 1)); echo "FAIL: write-plan missing install lines";
+}
+
+# restore-sources: create bak + temp pin, then restore
+RESTORE_ROOT="${ROOT_DIR}/tmp/restore-apt"
+rm -rf "$RESTORE_ROOT"
+mkdir -p "$RESTORE_ROOT/sources.list.d" "$RESTORE_ROOT/preferences.d"
+echo "deb https://example.com/x stable main" >"$RESTORE_ROOT/sources.list.d/extra.list.apt-downgrade.bak"
+echo "#deb https://example.com/x stable main" >"$RESTORE_ROOT/sources.list.d/extra.list"
+echo "pin" >"$RESTORE_ROOT/preferences.d/apt-downgrade-noble"
+echo "deb http://archive.ubuntu.com/ubuntu noble main" \
+  >"$RESTORE_ROOT/sources.list.d/apt-downgrade-noble.list"
+assert_exit 0 env APT_DOWNGRADE_SOURCES_DIR="$RESTORE_ROOT" LC_ALL=C LANG=C \
+  "$BIN" release --restore-sources
+assert_stdout_contains "Restored sources"
+test -f "$RESTORE_ROOT/sources.list.d/extra.list"
+test ! -f "$RESTORE_ROOT/preferences.d/apt-downgrade-noble"
+test ! -f "$RESTORE_ROOT/sources.list.d/apt-downgrade-noble.list"
+grep -q 'example.com' "$RESTORE_ROOT/sources.list.d/extra.list" && PASS=$((PASS + 1)) || {
+  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore bak content";
+}
+
+echo "== Tests sanitización (trackeados) =="
+assert_exit 0 "${ROOT_DIR}/scripts/ci-check-sanitized-docs.sh"
+assert_stdout_contains "Sanitized-docs OK"
 
 echo
 echo "Resultado: ${PASS} ok, ${FAIL} fallos"
