@@ -31,17 +31,20 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --version
-          shellcheck -x tests/run_tests.sh scripts/ci-check-metadata.sh
+          shellcheck -x tests/run_tests.sh scripts/ci-check-metadata.sh \
+            scripts/ci-check-sanitized-docs.sh
 
       - name: bash -n
         run: |
           bash -n tests/run_tests.sh
           bash -n scripts/ci-check-metadata.sh
+          bash -n scripts/ci-check-sanitized-docs.sh
 
       - name: Metadata consistency
         run: |
-          chmod +x scripts/ci-check-metadata.sh
+          chmod +x scripts/ci-check-metadata.sh scripts/ci-check-sanitized-docs.sh
           ./scripts/ci-check-metadata.sh
+          ./scripts/ci-check-sanitized-docs.sh
 
   build-test:
     name: Build/test (${{ matrix.compiler }} / ${{ matrix.os }})
@@ -166,6 +169,8 @@ jobs:
             image: ubuntu:25.10
           - distro: resolute
             image: ubuntu:26.04
+          - distro: stonking
+            image: ubuntu:26.10
     container:
       image: ${{ matrix.image }}
       options: --user root
