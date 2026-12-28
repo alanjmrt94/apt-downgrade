@@ -1,13 +1,19 @@
 # Build
 build/
 dist/
+tmp/
 *.o
 *.a
 *.so
 *.out
+*.gcda
+*.gcno
+compile_commands.json
+.cache/
 
-# Paquetes y artefactos Debian
+# Paquetes y artefactos Debian (raíz, padre o dist/)
 *.deb
+*.ddeb
 *.dsc
 *.changes
 *.build
@@ -15,17 +21,29 @@ dist/
 *.tar.gz
 *.tar.xz
 *.upload
+*.debhelper.log
 debian/files
 debian/.debhelper/
 debian/apt-downgrade/
 debian/apt-downgrade.substvars
 debian/debhelper-build-stamp
 debian/tmp/
-*.ddeb
 
-# Tests / temporales
-/tmp/
+# Restos típicos de dpkg-buildpackage / debsign en el árbol
+apt-downgrade_*.build
+apt-downgrade_*.buildinfo
+apt-downgrade_*.changes
+apt-downgrade_*.dsc
+apt-downgrade_*.tar.*
+apt-downgrade_*.upload
+apt-downgrade-dbgsym_*
+
+# Tests / temporales / planes locales
 *.log
+*.plan.sh
+apt-downgrade-plan*
+*.apt-downgrade.bak
+tests/manual-*.txt
 
 # Editor e IDE (nunca al remoto)
 .vscode/
@@ -35,6 +53,8 @@ debian/tmp/
 *.swo
 *~
 .DS_Store
+*.orig
+*.rej
 
 # Helpers locales (no CI): se quedan en disco, no se pushean
 scripts/build-deb.sh
@@ -42,7 +62,19 @@ scripts/ppa-release-series.sh
 tests/test-language.sh
 tests/run-phasing-test.sh
 tests/manual-phasing-downgrade.txt
+fix-downgrades.sh
 
-# Entorno
+# Harness local (no CI): VM / Docker / ISOs
+tests/vm/
+tests/docker/
+*.iso
+*.iso.part
+
+# Entorno / secretos
 .env
 .env.*
+!.env.example
+.env-backup
+*.secret
+*.secret.asc
+secrets/
