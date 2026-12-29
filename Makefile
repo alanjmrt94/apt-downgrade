@@ -1,8 +1,9 @@
 # Makefile para apt-downgrade
 
 PACKAGE_NAME = apt-downgrade
-VERSION = 1.5.1
-DEB_VERSION = 1
+VERSION = 1.5.3
+DEB_VERSION = 1~beta1
+DISPLAY_VERSION = $(VERSION)-beta
 FULL_VERSION = $(VERSION)-$(DEB_VERSION)
 
 # PPA / firma. Opcional: export SHARED_KEYS=/ruta/a/_shared-keys
@@ -24,7 +25,7 @@ PARENT_DIR = ..
 CC = gcc
 # ?= para respetar CFLAGS de dpkg-buildflags (-g, hardening) en `make deb`
 CFLAGS ?= -Wall -Wextra -O2
-CFLAGS += -DAPT_DOWNGRADE_VERSION=\"$(VERSION)\"
+CFLAGS += -DAPT_DOWNGRADE_VERSION=\"$(DISPLAY_VERSION)\"
 LDFLAGS =
 
 SOURCES = $(SRC_DIR)/main.c $(SRC_DIR)/i18n.c $(SRC_DIR)/mode_msgs.c \
@@ -129,6 +130,7 @@ package: clean-build build
 		echo "Architecture: amd64"; \
 		echo "Maintainer: alanjmrt94 <alanjmartinez94@gmail.com>"; \
 		echo "Depends: libc6 (>= 2.31)"; \
+		echo "Recommends: curl"; \
 		echo "Section: admin"; \
 		echo "Priority: optional"; \
 		echo "Homepage: https://launchpad.net/~alanjmrt94/+archive/ubuntu/ubuntu-tools"; \
@@ -136,8 +138,8 @@ package: clean-build build
 		echo " Command-line tool to find installed packages matching an exact"; \
 		echo " version and downgrade them to a target version via apt."; \
 		echo " ."; \
-		echo " Also supports phasing rollback and an experimental"; \
-		echo " release-downgrade planner."; \
+		echo " Also supports phasing rollback, proposed/nightly rollback, and an"; \
+		echo " experimental release-downgrade planner. This upload is a beta."; \
 	} > $(BUILD_DIR)/package/DEBIAN/control
 	@cd $(BUILD_DIR)/package && find usr -type f -exec md5sum {} \; > DEBIAN/md5sums
 	@dpkg-deb --root-owner-group --build $(BUILD_DIR)/package $(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_amd64.deb

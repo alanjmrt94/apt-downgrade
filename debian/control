@@ -9,6 +9,7 @@ Homepage: https://launchpad.net/~alanjmrt94/+archive/ubuntu/ubuntu-tools
 Package: apt-downgrade
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: curl
 Description: Downgrade installed packages on Ubuntu/Debian
  Command-line tool to find installed packages matching an exact
  version and downgrade them to a target version via apt.
@@ -16,4 +17,4 @@ Description: Downgrade installed packages on Ubuntu/Debian
  Also supports phasing rollback, proposed/nightly rollback, and an
  experimental release-downgrade planner. Supports --dry-run/--json and
  interactive confirmation. Builds on Ubuntu 20.04 (focal) through 26.10
- (stonking).
+ (stonking). This upload is a beta.

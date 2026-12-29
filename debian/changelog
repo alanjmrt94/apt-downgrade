@@ -1,3 +1,19 @@
+apt-downgrade (1.5.3-1~beta1) resolute; urgency=medium
+
+  * Mark 1.5.3 as a beta release.
+  * Use apt install --allow-downgrades in package and phasing modes.
+  * Make --dry-run win over --apply regardless of flag order.
+  * Check root before the confirmation prompt.
+  * Pin GitHub Actions and run distro-matrix tests as a non-root user.
+  * Harden logs, HTTPS mirror checks, suite matching, and source restore.
+  * Run apt, dpkg, curl and test hooks via fork/execve without a shell.
+  * Reject hook strings that contain shell metacharacters.
+  * Honour SOURCES_DIR and OS_RELEASE only when ALLOW_HOOKS=1.
+  * Probe the target suite over HTTPS using the matching Ubuntu archive host.
+  * Skip empty PATH components and set CLOEXEC on spawn pipes.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Mon, 28 Dec 2026 22:25:00 -0300
+
 apt-downgrade (1.5.1-1) resolute; urgency=medium
 
   * Probe the target suite with isolated apt lists instead of current madison.
