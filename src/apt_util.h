@@ -13,8 +13,25 @@ typedef struct {
 /* True if process should be treated as root (honours APT_DOWNGRADE_FORCE_NONROOT). */
 int apt_util_is_root(void);
 
-/* Run command; capture stdout into *out (malloc). Returns exit status or -1. */
+/* Spawn flags for apt_util_spawn. */
+#define APT_UTIL_SPAWN_CAPTURE 1
+#define APT_UTIL_SPAWN_NULL_STDOUT 2
+#define APT_UTIL_SPAWN_NULL_STDERR 4
+
+/* fork + execve (PATH lookup). Returns wait status like waitpid, or -1. */
+int apt_util_spawn(char *const argv[], int flags, char **out);
+
+/* Same as spawn, honouring APT_DOWNGRADE_CMD_TIMEOUT when numeric. */
+int apt_util_spawn_timeout(char *const argv[], int flags, char **out);
+
+/* Run a test hook without a shell (whitespace argv; rejects metacharacters). */
 int apt_util_run_capture(const char *cmd, char **out);
+
+/* apt-cache policy for pkg, or POLICY_CMD hook. */
+int apt_util_capture_policy(const char *pkg, char **out);
+
+/* apt install --allow-downgrades [ -y ] specs...  specs are name=ver. */
+int apt_util_apt_install_specs(char **specs, size_t count, int assume_yes);
 
 /* dpkg --compare-versions a op b → 1 if true, 0 if false, -1 on error. */
 int apt_util_version_compare(const char *a, const char *op, const char *b);
@@ -23,7 +40,8 @@ int apt_util_version_compare(const char *a, const char *op, const char *b);
 int apt_util_parse_list_line(const char *line, const char *target_version,
                              AptPackage *out);
 
-int apt_util_load_installed(const char *list_cmd, const char *target_version,
+/* list_hook NULL → apt list --installed. Otherwise a no-shell hook. */
+int apt_util_load_installed(const char *list_hook, const char *target_version,
                             AptPackage **packages, size_t *count);
 
 void apt_util_json_escape_print(FILE *out, const char *s);
@@ -49,7 +67,7 @@ int apt_util_name_match(const char *pattern, const char *name);
 int apt_util_name_allowed(char **include, size_t n_inc, char **exclude,
                           size_t n_exc, const char *name);
 
-/* Wrap cmd with `timeout` if APT_DOWNGRADE_CMD_TIMEOUT (seconds) is set. */
+/* Capture a no-shell hook; wraps with timeout when CMD_TIMEOUT is set. */
 int apt_util_run_capture_timeout(const char *cmd, char **out);
 
 /* Progress on stderr when APT_DOWNGRADE_PROGRESS=1 or stderr is a TTY. */
@@ -60,5 +78,18 @@ int apt_util_log_apply(const char *line);
 
 /* Mirror reachability for suite (skip if APT_DOWNGRADE_SKIP_MIRROR_CHECK=1). */
 int apt_util_mirror_ok(const char *codename);
+
+/* Test-only env hooks: honoured only if APT_DOWNGRADE_ALLOW_HOOKS=1. */
+const char *apt_util_env_hook(const char *name);
+
+/* Debian package name / version tokens safe to pass to apt. */
+int apt_util_pkg_name_ok(const char *name);
+int apt_util_pkg_ver_ok(const char *ver);
+
+/* archive.ubuntu.com on amd64/i386; ports.ubuntu.com otherwise. */
+const char *apt_util_ubuntu_archive_host(void);
+
+/* True if `token` appears as a suite/pocket name, not a substring. */
+int apt_util_suite_token_in(const char *line, const char *token);
 
 #endif

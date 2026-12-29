@@ -10,7 +10,7 @@
 #include <sys/wait.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.1"
+#define APT_DOWNGRADE_VERSION "1.5.3-beta"
 #endif
 
 typedef struct {
@@ -55,11 +55,13 @@ static int origin_is_proposed_or_nightly(const char *line) {
     if (strstr(buf, "-proposed") != NULL) {
         return 1;
     }
-    if (strstr(buf, "proposed") != NULL) {
+    /* nightly / daily: solo como pocket/origen, no substring suelto */
+    if (strstr(buf, "-nightly") != NULL || strstr(buf, "/nightly") != NULL ||
+        strstr(buf, "~nightly") != NULL) {
         return 1;
     }
-    /* nightly / daily PPAs u orígenes de desarrollo */
-    if (strstr(buf, "nightly") != NULL || strstr(buf, "daily") != NULL) {
+    if (strstr(buf, "-daily") != NULL || strstr(buf, "/daily") != NULL ||
+        strstr(buf, "~daily") != NULL) {
         return 1;
     }
     return 0;
@@ -85,16 +87,11 @@ static int origin_is_stable_ubuntu(const char *line, const char *codename) {
     snprintf(pocket_security, sizeof(pocket_security), "%s-security", codename);
     snprintf(pocket_backports, sizeof(pocket_backports), "%s-backports",
              codename);
-    if (strstr(buf, pocket_updates) || strstr(buf, pocket_security) ||
-        strstr(buf, pocket_backports)) {
+    if (apt_util_suite_token_in(buf, pocket_updates) ||
+        apt_util_suite_token_in(buf, pocket_security) ||
+        apt_util_suite_token_in(buf, pocket_backports) ||
+        apt_util_suite_token_in(buf, codename)) {
         return 1;
-    }
-    {
-        char base[80];
-        snprintf(base, sizeof(base), "%s/", codename);
-        if (strstr(buf, base) != NULL) {
-            return 1;
-        }
     }
     return 0;
 }
@@ -295,6 +292,11 @@ static char *build_command(const ProposedPkg *pkgs, size_t count) {
     strcpy(cmd, "apt install --allow-downgrades");
     len = strlen(cmd);
     for (size_t i = 0; i < count; ++i) {
+        if (!apt_util_pkg_name_ok(pkgs[i].name) ||
+            !apt_util_pkg_ver_ok(pkgs[i].target)) {
+            free(cmd);
+            return NULL;
+        }
         size_t need = strlen(pkgs[i].name) + strlen(pkgs[i].target) + 4;
         if (len + need + 1 >= cap) {
             cap = (len + need + 1) * 2;
@@ -351,14 +353,30 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
                     strcmp(argv[i], "--package") == 0) &&
                    i + 1 < argc) {
             if (n_inc == cap_inc) {
+                char **tmp;
                 cap_inc = cap_inc ? cap_inc * 2 : 8;
-                include = realloc(include, cap_inc * sizeof(char *));
+                tmp = realloc(include, cap_inc * sizeof(char *));
+                if (!tmp) {
+                    fprintf(stderr, "%s", msg->err_oom);
+                    free(include);
+                    free(exclude);
+                    return EXIT_FAILURE;
+                }
+                include = tmp;
             }
             include[n_inc++] = argv[++i];
         } else if (strcmp(argv[i], "--exclude") == 0 && i + 1 < argc) {
             if (n_exc == cap_exc) {
+                char **tmp;
                 cap_exc = cap_exc ? cap_exc * 2 : 8;
-                exclude = realloc(exclude, cap_exc * sizeof(char *));
+                tmp = realloc(exclude, cap_exc * sizeof(char *));
+                if (!tmp) {
+                    fprintf(stderr, "%s", msg->err_oom);
+                    free(include);
+                    free(exclude);
+                    return EXIT_FAILURE;
+                }
+                exclude = tmp;
             }
             exclude[n_exc++] = argv[++i];
         } else {
@@ -376,10 +394,7 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
         return EXIT_FAILURE;
     }
 
-    list_cmd = getenv("APT_DOWNGRADE_LIST_CMD");
-    if (!list_cmd || list_cmd[0] == '\0') {
-        list_cmd = "apt list --installed 2>/dev/null";
-    }
+    list_cmd = apt_util_env_hook("APT_DOWNGRADE_LIST_CMD");
     if (apt_util_load_installed(list_cmd, NULL, &installed, &n_inst) != 0) {
         fprintf(stderr, "%s", msg->err_list_open);
         free(include);
@@ -388,8 +403,6 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
     }
 
     for (size_t i = 0; i < n_inst; ++i) {
-        const char *policy_fmt = getenv("APT_DOWNGRADE_POLICY_CMD");
-        char cmd[512];
         char *policy_out = NULL;
         int st;
         ProposedPkg item;
@@ -399,14 +412,7 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
                                    installed[i].name)) {
             continue;
         }
-        if (policy_fmt && policy_fmt[0] != '\0') {
-            setenv("PACKAGE", installed[i].name, 1);
-            st = apt_util_run_capture_timeout(policy_fmt, &policy_out);
-        } else {
-            snprintf(cmd, sizeof(cmd), "apt-cache policy %s 2>/dev/null",
-                     installed[i].name);
-            st = apt_util_run_capture_timeout(cmd, &policy_out);
-        }
+        st = apt_util_capture_policy(installed[i].name, &policy_out);
         if (st < 0 || !policy_out) {
             free(policy_out);
             continue;
@@ -494,8 +500,18 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
             return EXIT_SUCCESS;
         }
 
+        if (!apt_util_is_root()) {
+            fprintf(stderr, "%s", msg->err_root);
+            free(command);
+            free(items);
+            free(installed);
+            free(include);
+            free(exclude);
+            return EXIT_FAILURE;
+        }
+
         if (!assume_yes) {
-            char response[8];
+            char response[64];
             printf("%s", msg->confirm_prompt);
             fflush(stdout);
             if (!fgets(response, sizeof(response), stdin)) {
@@ -518,18 +534,59 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
             }
         }
 
-        if (!apt_util_is_root()) {
-            fprintf(stderr, "%s", msg->err_root);
-            free(command);
-            free(items);
-            free(installed);
-            free(include);
-            free(exclude);
-            return EXIT_FAILURE;
+        if (assume_yes) {
+            size_t n = strlen(command);
+            char *tmp = realloc(command, n + 4);
+            if (!tmp) {
+                fprintf(stderr, "%s", msg->err_oom);
+                free(command);
+                free(items);
+                free(installed);
+                free(include);
+                free(exclude);
+                return EXIT_FAILURE;
+            }
+            memcpy(tmp + n, " -y", 4);
+            command = tmp;
         }
 
         {
-            int status = system(command);
+            char **specs = calloc(n_items, sizeof(char *));
+            size_t i;
+            int status;
+            if (!specs) {
+                fprintf(stderr, "%s", msg->err_oom);
+                free(command);
+                free(items);
+                free(installed);
+                free(include);
+                free(exclude);
+                return EXIT_FAILURE;
+            }
+            for (i = 0; i < n_items; ++i) {
+                size_t n = strlen(items[i].name) + strlen(items[i].target) + 2;
+                specs[i] = malloc(n);
+                if (!specs[i]) {
+                    size_t j;
+                    fprintf(stderr, "%s", msg->err_oom);
+                    for (j = 0; j < i; ++j) {
+                        free(specs[j]);
+                    }
+                    free(specs);
+                    free(command);
+                    free(items);
+                    free(installed);
+                    free(include);
+                    free(exclude);
+                    return EXIT_FAILURE;
+                }
+                snprintf(specs[i], n, "%s=%s", items[i].name, items[i].target);
+            }
+            status = apt_util_apt_install_specs(specs, n_items, assume_yes);
+            for (i = 0; i < n_items; ++i) {
+                free(specs[i]);
+            }
+            free(specs);
             free(command);
             free(items);
             free(installed);
@@ -543,7 +600,8 @@ int cmd_proposed(int argc, char **argv, Lang lang, const Messages *msg) {
                 printf("%s", msg->success);
                 return EXIT_SUCCESS;
             }
-            fprintf(stderr, msg->err_status, WEXITSTATUS(status));
+            fprintf(stderr, msg->err_status,
+                    WIFEXITED(status) ? WEXITSTATUS(status) : 1);
             return EXIT_FAILURE;
         }
     }

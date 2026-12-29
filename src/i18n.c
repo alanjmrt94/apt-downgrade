@@ -858,8 +858,8 @@ const Messages *i18n_messages(Lang lang) {
 
 int i18n_is_affirmative(Lang lang, int c) {
     c = tolower((unsigned char)c);
-    /* Comunes internacionales */
-    if (c == 'y' || c == 's' || c == 'o' || c == 'j') {
+    /* `y` se acepta en todos los idiomas; el resto depende del prompt. */
+    if (c == 'y') {
         return 1;
     }
     switch (lang) {

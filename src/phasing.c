@@ -9,7 +9,7 @@
 #include <sys/wait.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.1"
+#define APT_DOWNGRADE_VERSION "1.5.3-beta"
 #endif
 
 typedef struct {
@@ -123,8 +123,9 @@ static int parse_policy_phased(const char *text, const char *pkg_name,
         }
 
         int pct = -1;
+        const char *nl = strchr(p, '\n');
         const char *ph = strstr(p, "(phased ");
-        if (ph) {
+        if (ph && (!nl || ph < nl)) {
             pct = atoi(ph + 8);
         }
 
@@ -221,8 +222,9 @@ static int parse_policy_pending(const char *text, const char *pkg_name,
         if (strcmp(ver, cand_ver) != 0) {
             continue;
         }
+        const char *nl = strchr(p, '\n');
         const char *ph = strstr(p, "(phased ");
-        if (!ph) {
+        if (!ph || (nl && ph >= nl)) {
             return 0;
         }
         snprintf(out->name, sizeof(out->name), "%s", pkg_name);
@@ -239,9 +241,14 @@ static char *build_phasing_command(const PhasedPkg *pkgs, size_t count) {
     if (!cmd) {
         return NULL;
     }
-    strcpy(cmd, "apt install");
+    strcpy(cmd, "apt install --allow-downgrades");
     size_t len = strlen(cmd);
     for (size_t i = 0; i < count; ++i) {
+        if (!apt_util_pkg_name_ok(pkgs[i].name) ||
+            !apt_util_pkg_ver_ok(pkgs[i].previous)) {
+            free(cmd);
+            return NULL;
+        }
         size_t need = strlen(pkgs[i].name) + strlen(pkgs[i].previous) + 4;
         if (len + need + 1 >= cap) {
             cap = (len + need + 1) * 2;
@@ -361,10 +368,7 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
         }
     }
 
-    const char *list_cmd = getenv("APT_DOWNGRADE_LIST_CMD");
-    if (!list_cmd || list_cmd[0] == '\0') {
-        list_cmd = "apt list --installed 2>/dev/null";
-    }
+    const char *list_cmd = apt_util_env_hook("APT_DOWNGRADE_LIST_CMD");
 
     AptPackage *installed = NULL;
     size_t n_inst = 0;
@@ -375,7 +379,6 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
         return EXIT_FAILURE;
     }
 
-    const char *policy_fmt = getenv("APT_DOWNGRADE_POLICY_CMD");
     PhasedPkg *phased = NULL;
     size_t n_phased = 0;
     size_t cap = 0;
@@ -390,17 +393,9 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
             continue;
         }
 
-        char cmd[512];
         char *policy_out = NULL;
         int st;
-        if (policy_fmt && policy_fmt[0] != '\0') {
-            setenv("PACKAGE", installed[i].name, 1);
-            st = apt_util_run_capture_timeout(policy_fmt, &policy_out);
-        } else {
-            snprintf(cmd, sizeof(cmd), "apt-cache policy %s 2>/dev/null",
-                     installed[i].name);
-            st = apt_util_run_capture_timeout(cmd, &policy_out);
-        }
+        st = apt_util_capture_policy(installed[i].name, &policy_out);
         if (st < 0 || !policy_out) {
             free(policy_out);
             continue;
@@ -424,7 +419,7 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
                 phased = tmp;
             }
             phased[n_phased++] = item;
-        } else if (show_pending || json_out) {
+        } else if (show_pending || json_out || do_hold || do_unhold) {
             PendingPkg pend;
             if (parse_policy_pending(policy_out, installed[i].name, &pend)) {
                 if (n_pending == cap_p) {
@@ -461,10 +456,15 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
         }
         for (size_t i = 0; i < n_phased; ++i) {
             char cmd[512];
+            if (!apt_util_pkg_name_ok(phased[i].name)) {
+                continue;
+            }
             snprintf(cmd, sizeof(cmd), "apt-mark %s %s",
                      do_unhold ? "unhold" : "hold", phased[i].name);
             if (!dry_run) {
-                if (system(cmd) != 0) {
+                char *argv[] = {"apt-mark", do_unhold ? "unhold" : "hold",
+                                phased[i].name, NULL};
+                if (apt_util_spawn(argv, 0, NULL) != 0) {
                     fprintf(stderr, msg->err_status, 1);
                 }
                 apt_util_log_apply(cmd);
@@ -474,10 +474,15 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
         }
         for (size_t i = 0; i < n_pending; ++i) {
             char cmd[512];
+            if (!apt_util_pkg_name_ok(pending[i].name)) {
+                continue;
+            }
             snprintf(cmd, sizeof(cmd), "apt-mark %s %s",
                      do_unhold ? "unhold" : "hold", pending[i].name);
             if (!dry_run) {
-                if (system(cmd) != 0) {
+                char *argv[] = {"apt-mark", do_unhold ? "unhold" : "hold",
+                                pending[i].name, NULL};
+                if (apt_util_spawn(argv, 0, NULL) != 0) {
                     fprintf(stderr, msg->err_status, 1);
                 }
                 apt_util_log_apply(cmd);
@@ -556,10 +561,18 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
         return EXIT_SUCCESS;
     }
 
+    if (!apt_util_is_root()) {
+        fprintf(stderr, "%s", msg->err_root);
+        free(command);
+        free(phased);
+        free(pending);
+        return EXIT_FAILURE;
+    }
+
     if (!assume_yes) {
         printf("%s", msg->confirm_prompt);
         fflush(stdout);
-        char response[8];
+        char response[64];
         if (!fgets(response, sizeof(response), stdin)) {
             fprintf(stderr, "%s", msg->err_read_answer);
             free(command);
@@ -576,27 +589,67 @@ int cmd_phasing(int argc, char **argv, Lang lang, const Messages *msg) {
         }
     }
 
-    if (!apt_util_is_root()) {
-        fprintf(stderr, "%s", msg->err_root);
-        free(command);
-        free(phased);
-        free(pending);
-        return EXIT_FAILURE;
+    if (assume_yes && command) {
+        size_t n = strlen(command);
+        char *tmp = realloc(command, n + 4);
+        if (!tmp) {
+            fprintf(stderr, "%s", msg->err_oom);
+            free(command);
+            free(phased);
+            free(pending);
+            return EXIT_FAILURE;
+        }
+        memcpy(tmp + n, " -y", 4);
+        command = tmp;
     }
 
     apt_util_log_apply(command);
-    int status = system(command);
-    free(command);
-    free(phased);
-    free(pending);
-    if (status == -1) {
-        fprintf(stderr, "%s", msg->err_exec);
+    {
+        char **specs = calloc(n_phased, sizeof(char *));
+        size_t i;
+        int status;
+        if (!specs) {
+            fprintf(stderr, "%s", msg->err_oom);
+            free(command);
+            free(phased);
+            free(pending);
+            return EXIT_FAILURE;
+        }
+        for (i = 0; i < n_phased; ++i) {
+            size_t n = strlen(phased[i].name) + strlen(phased[i].previous) + 2;
+            specs[i] = malloc(n);
+            if (!specs[i]) {
+                size_t j;
+                fprintf(stderr, "%s", msg->err_oom);
+                for (j = 0; j < i; ++j) {
+                    free(specs[j]);
+                }
+                free(specs);
+                free(command);
+                free(phased);
+                free(pending);
+                return EXIT_FAILURE;
+            }
+            snprintf(specs[i], n, "%s=%s", phased[i].name, phased[i].previous);
+        }
+        status = apt_util_apt_install_specs(specs, n_phased, assume_yes);
+        for (i = 0; i < n_phased; ++i) {
+            free(specs[i]);
+        }
+        free(specs);
+        free(command);
+        free(phased);
+        free(pending);
+        if (status == -1) {
+            fprintf(stderr, "%s", msg->err_exec);
+            return EXIT_FAILURE;
+        }
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            printf("%s", msg->success);
+            return EXIT_SUCCESS;
+        }
+        fprintf(stderr, msg->err_status,
+                WIFEXITED(status) ? WEXITSTATUS(status) : 1);
         return EXIT_FAILURE;
     }
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-        printf("%s", msg->success);
-        return EXIT_SUCCESS;
-    }
-    fprintf(stderr, msg->err_status, WEXITSTATUS(status));
-    return EXIT_FAILURE;
 }

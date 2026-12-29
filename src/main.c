@@ -11,7 +11,7 @@
 #include <sys/wait.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.1"
+#define APT_DOWNGRADE_VERSION "1.5.3-beta"
 #endif
 
 typedef struct {
@@ -77,12 +77,43 @@ static int pair_add(VersionPair **pairs, size_t *count, size_t *cap,
         }
         *pairs = tmp;
     }
-    strncpy((*pairs)[*count].current, current, sizeof((*pairs)[*count].current) - 1);
-    (*pairs)[*count].current[sizeof((*pairs)[*count].current) - 1] = '\0';
-    strncpy((*pairs)[*count].downgrade, downgrade,
-            sizeof((*pairs)[*count].downgrade) - 1);
-    (*pairs)[*count].downgrade[sizeof((*pairs)[*count].downgrade) - 1] = '\0';
+    if (!apt_util_pkg_ver_ok(current) || !apt_util_pkg_ver_ok(downgrade) ||
+        strlen(current) >= sizeof((*pairs)[*count].current) ||
+        strlen(downgrade) >= sizeof((*pairs)[*count].downgrade)) {
+        return -2;
+    }
+    snprintf((*pairs)[*count].current, sizeof((*pairs)[*count].current), "%s",
+             current);
+    snprintf((*pairs)[*count].downgrade, sizeof((*pairs)[*count].downgrade),
+             "%s", downgrade);
     (*count)++;
+    return 0;
+}
+
+static int filter_grow(char ***list, size_t *cap) {
+    size_t next = *cap ? *cap * 2 : 8;
+    char **tmp = realloc(*list, next * sizeof(char *));
+    if (!tmp) {
+        return -1;
+    }
+    *list = tmp;
+    *cap = next;
+    return 0;
+}
+
+static int command_append_yes(char **command) {
+    size_t n;
+    char *tmp;
+    if (!command || !*command) {
+        return -1;
+    }
+    n = strlen(*command);
+    tmp = realloc(*command, n + 4);
+    if (!tmp) {
+        return -1;
+    }
+    memcpy(tmp + n, " -y", 4);
+    *command = tmp;
     return 0;
 }
 
@@ -93,13 +124,12 @@ static int parse_map(const char *spec, char *cur, size_t cur_len, char *tgt,
         return -1;
     }
     size_t n = (size_t)(eq - spec);
-    if (n >= cur_len) {
-        n = cur_len - 1;
+    if (n >= cur_len || strlen(eq + 1) >= tgt_len) {
+        return -1;
     }
     memcpy(cur, spec, n);
     cur[n] = '\0';
-    strncpy(tgt, eq + 1, tgt_len - 1);
-    tgt[tgt_len - 1] = '\0';
+    snprintf(tgt, tgt_len, "%s", eq + 1);
     return 0;
 }
 
@@ -110,7 +140,7 @@ static char *build_command(const PlannedPkg *packages, size_t count) {
         fprintf(stderr, "%s", g_msg->err_oom);
         exit(EXIT_FAILURE);
     }
-    strcpy(command, "apt install");
+    strcpy(command, "apt install --allow-downgrades");
     size_t current_len = strlen(command);
 
     for (size_t i = 0; i < count; ++i) {
@@ -125,6 +155,12 @@ static char *build_command(const PlannedPkg *packages, size_t count) {
                 exit(EXIT_FAILURE);
             }
             command = tmp;
+        }
+        if (!apt_util_pkg_name_ok(packages[i].name) ||
+            !apt_util_pkg_ver_ok(packages[i].target)) {
+            fprintf(stderr, "apt-downgrade: invalid package token\n");
+            free(command);
+            exit(EXIT_FAILURE);
         }
         current_len +=
             (size_t)snprintf(command + current_len, buffer_size - current_len,
@@ -188,7 +224,7 @@ static int confirm_install(int assume_yes) {
     printf("%s", g_msg->confirm_prompt);
     fflush(stdout);
 
-    char response[8];
+    char response[64];
     if (!fgets(response, sizeof(response), stdin)) {
         fprintf(stderr, "%s", g_msg->err_read_answer);
         return -1;
@@ -224,8 +260,16 @@ static int cmd_package(int argc, char **argv) {
         } else if (strcmp(argv[i], "--yes") == 0 || strcmp(argv[i], "-y") == 0) {
             assume_yes = 1;
         } else if (strcmp(argv[i], "--current") == 0 && i + 1 < argc) {
+            if (pending_current) {
+                print_usage(stderr, argv[0]);
+                free(pairs);
+                free(include);
+                free(exclude);
+                return EXIT_FAILURE;
+            }
             pending_current = argv[++i];
         } else if (strcmp(argv[i], "--downgrade") == 0 && i + 1 < argc) {
+            int add_rc;
             if (!pending_current) {
                 print_usage(stderr, argv[0]);
                 free(pairs);
@@ -233,9 +277,12 @@ static int cmd_package(int argc, char **argv) {
                 free(exclude);
                 return EXIT_FAILURE;
             }
-            if (pair_add(&pairs, &n_pairs, &cap_pairs, pending_current,
-                         argv[++i]) != 0) {
-                fprintf(stderr, "%s", g_msg->err_oom);
+            add_rc = pair_add(&pairs, &n_pairs, &cap_pairs, pending_current,
+                              argv[++i]);
+            if (add_rc != 0) {
+                fprintf(stderr, "%s",
+                        add_rc == -2 ? "apt-downgrade: invalid version token\n"
+                                     : g_msg->err_oom);
                 free(pairs);
                 free(include);
                 free(exclude);
@@ -244,6 +291,7 @@ static int cmd_package(int argc, char **argv) {
             pending_current = NULL;
         } else if (strcmp(argv[i], "--map") == 0 && i + 1 < argc) {
             char cur[256], tgt[256];
+            int add_rc;
             if (parse_map(argv[++i], cur, sizeof(cur), tgt, sizeof(tgt)) != 0) {
                 print_usage(stderr, argv[0]);
                 free(pairs);
@@ -251,8 +299,11 @@ static int cmd_package(int argc, char **argv) {
                 free(exclude);
                 return EXIT_FAILURE;
             }
-            if (pair_add(&pairs, &n_pairs, &cap_pairs, cur, tgt) != 0) {
-                fprintf(stderr, "%s", g_msg->err_oom);
+            add_rc = pair_add(&pairs, &n_pairs, &cap_pairs, cur, tgt);
+            if (add_rc != 0) {
+                fprintf(stderr, "%s",
+                        add_rc == -2 ? "apt-downgrade: invalid version token\n"
+                                     : g_msg->err_oom);
                 free(pairs);
                 free(include);
                 free(exclude);
@@ -261,15 +312,21 @@ static int cmd_package(int argc, char **argv) {
         } else if ((strcmp(argv[i], "--include") == 0 ||
                     strcmp(argv[i], "--package") == 0) &&
                    i + 1 < argc) {
-            if (n_inc == cap_inc) {
-                cap_inc = cap_inc ? cap_inc * 2 : 8;
-                include = realloc(include, cap_inc * sizeof(char *));
+            if (n_inc == cap_inc && filter_grow(&include, &cap_inc) != 0) {
+                fprintf(stderr, "%s", g_msg->err_oom);
+                free(pairs);
+                free(include);
+                free(exclude);
+                return EXIT_FAILURE;
             }
             include[n_inc++] = argv[++i];
         } else if (strcmp(argv[i], "--exclude") == 0 && i + 1 < argc) {
-            if (n_exc == cap_exc) {
-                cap_exc = cap_exc ? cap_exc * 2 : 8;
-                exclude = realloc(exclude, cap_exc * sizeof(char *));
+            if (n_exc == cap_exc && filter_grow(&exclude, &cap_exc) != 0) {
+                fprintf(stderr, "%s", g_msg->err_oom);
+                free(pairs);
+                free(include);
+                free(exclude);
+                return EXIT_FAILURE;
             }
             exclude[n_exc++] = argv[++i];
         } else {
@@ -289,10 +346,7 @@ static int cmd_package(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
-    const char *list_cmd = getenv("APT_DOWNGRADE_LIST_CMD");
-    if (!list_cmd || list_cmd[0] == '\0') {
-        list_cmd = "apt list --installed 2>/dev/null";
-    }
+    const char *list_cmd = apt_util_env_hook("APT_DOWNGRADE_LIST_CMD");
 
     AptPackage *installed = NULL;
     size_t n_inst = 0;
@@ -364,6 +418,13 @@ static int cmd_package(int argc, char **argv) {
     }
 
     char *command = build_command(planned, n_planned);
+    if (assume_yes && command_append_yes(&command) != 0) {
+        fprintf(stderr, "%s", g_msg->err_oom);
+        free(command);
+        free(planned);
+        free(pairs);
+        return EXIT_FAILURE;
+    }
 
     if (json_out) {
         print_json_plan(planned, n_planned, pairs, n_pairs, command);
@@ -395,6 +456,14 @@ static int cmd_package(int argc, char **argv) {
         return EXIT_SUCCESS;
     }
 
+    if (!apt_util_is_root()) {
+        fprintf(stderr, "%s", g_msg->err_root);
+        free(command);
+        free(planned);
+        free(pairs);
+        return EXIT_FAILURE;
+    }
+
     int confirmed = confirm_install(assume_yes);
     if (confirmed < 0) {
         free(command);
@@ -410,30 +479,54 @@ static int cmd_package(int argc, char **argv) {
         return EXIT_SUCCESS;
     }
 
-    if (!apt_util_is_root()) {
-        fprintf(stderr, "%s", g_msg->err_root);
+    {
+        char **specs = calloc(n_planned, sizeof(char *));
+        size_t i;
+        int status;
+        if (!specs) {
+            fprintf(stderr, "%s", g_msg->err_oom);
+            free(command);
+            free(planned);
+            free(pairs);
+            return EXIT_FAILURE;
+        }
+        for (i = 0; i < n_planned; ++i) {
+            size_t n = strlen(planned[i].name) + strlen(planned[i].target) + 2;
+            specs[i] = malloc(n);
+            if (!specs[i]) {
+                size_t j;
+                fprintf(stderr, "%s", g_msg->err_oom);
+                for (j = 0; j < i; ++j) {
+                    free(specs[j]);
+                }
+                free(specs);
+                free(command);
+                free(planned);
+                free(pairs);
+                return EXIT_FAILURE;
+            }
+            snprintf(specs[i], n, "%s=%s", planned[i].name, planned[i].target);
+        }
+        status = apt_util_apt_install_specs(specs, n_planned, assume_yes);
+        for (i = 0; i < n_planned; ++i) {
+            free(specs[i]);
+        }
+        free(specs);
         free(command);
         free(planned);
         free(pairs);
+        if (status == -1) {
+            fprintf(stderr, "%s", g_msg->err_exec);
+            return EXIT_FAILURE;
+        }
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            printf("%s", g_msg->success);
+            return EXIT_SUCCESS;
+        }
+        fprintf(stderr, g_msg->err_status,
+                WIFEXITED(status) ? WEXITSTATUS(status) : 1);
         return EXIT_FAILURE;
     }
-
-    int status = system(command);
-    free(command);
-    free(planned);
-    free(pairs);
-    if (status == -1) {
-        fprintf(stderr, "%s", g_msg->err_exec);
-        return EXIT_FAILURE;
-    }
-
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-        printf("%s", g_msg->success);
-        return EXIT_SUCCESS;
-    }
-
-    fprintf(stderr, g_msg->err_status, WEXITSTATUS(status));
-    return EXIT_FAILURE;
 }
 
 int main(int argc, char *argv[]) {

@@ -1,14 +1,22 @@
 #include "apt_util.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <fnmatch.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+extern char **environ;
+
+static int timeout_is_numeric(const char *to);
 
 static const char *SERIES[] = {
     "focal", "jammy", "noble", "plucky", "questing", "resolute", "stonking",
@@ -22,6 +30,9 @@ static const char *ESSENTIAL_NAMES[] = {
     "ncurses-base",    "ncurses-bin",   "perl-base",   "sed",
     "tar",             "util-linux",    "apt",         "apt-utils",
     "ubuntu-minimal",  "ubuntu-standard", "linux-base",
+    "systemd",         "udev",            "sudo",
+    "passwd",          "login",           "libpam0g",
+    "libpam-runtime",  "libpam-modules",
 };
 
 int apt_util_is_root(void) {
@@ -32,41 +43,224 @@ int apt_util_is_root(void) {
     return geteuid() == 0;
 }
 
-int apt_util_run_capture(const char *cmd, char **out) {
-    *out = NULL;
-    FILE *fp = popen(cmd, "r");
-    if (!fp) {
+static int hook_has_meta(const char *s) {
+    for (; s && *s; ++s) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '|' || c == '&' || c == ';' || c == '<' || c == '>' ||
+            c == '$' || c == '`' || c == '\n' || c == '\r' || c == '(' ||
+            c == ')' || c == '{' || c == '}' || c == '\'' || c == '"' ||
+            c == '\\' || c == '*' || c == '?' || c == '[' || c == ']' ||
+            c == '~' || c == '#') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int find_executable(const char *file, char *out, size_t out_len) {
+    const char *path;
+    const char *p;
+    if (!file || file[0] == '\0' || !out || out_len == 0) {
         return -1;
     }
+    if (strchr(file, '/')) {
+        if (access(file, X_OK) != 0) {
+            return -1;
+        }
+        if (strlen(file) >= out_len) {
+            return -1;
+        }
+        snprintf(out, out_len, "%s", file);
+        return 0;
+    }
+    path = getenv("PATH");
+    if (!path || path[0] == '\0') {
+        path = "/usr/bin:/bin";
+    }
+    p = path;
+    while (*p) {
+        const char *colon = strchr(p, ':');
+        size_t dlen = colon ? (size_t)(colon - p) : strlen(p);
+        int n;
+        /* Un componente vacío de PATH no implica el directorio actual. */
+        if (dlen == 0) {
+            if (!colon) {
+                break;
+            }
+            p = colon + 1;
+            continue;
+        }
+        n = snprintf(out, out_len, "%.*s/%s", (int)dlen, p, file);
+        if (n > 0 && (size_t)n < out_len && access(out, X_OK) == 0) {
+            return 0;
+        }
+        if (!colon) {
+            break;
+        }
+        p = colon + 1;
+    }
+    return -1;
+}
 
+static int split_hook(char *buf, char **argv, size_t argv_cap) {
+    size_t argc = 0;
+    char *p = buf;
+    if (!buf || !argv || argv_cap < 2 || hook_has_meta(buf)) {
+        return -1;
+    }
+    while (*p) {
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        if (argc + 1 >= argv_cap) {
+            return -1;
+        }
+        argv[argc++] = p;
+        while (*p && *p != ' ' && *p != '\t') {
+            p++;
+        }
+        if (*p) {
+            *p++ = '\0';
+        }
+    }
+    argv[argc] = NULL;
+    return argc > 0 ? (int)argc : -1;
+}
+
+static int read_fd_all(int fd, char **out) {
     size_t cap = 4096;
     size_t len = 0;
     char *buf = malloc(cap);
     if (!buf) {
-        pclose(fp);
         return -1;
     }
-
-    char tmp[1024];
-    while (fgets(tmp, sizeof(tmp), fp)) {
-        size_t n = strlen(tmp);
-        if (len + n + 1 >= cap) {
-            cap = (len + n + 1) * 2;
-            char *nb = realloc(buf, cap);
+    for (;;) {
+        char tmp[1024];
+        ssize_t n = read(fd, tmp, sizeof(tmp));
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            free(buf);
+            return -1;
+        }
+        if (n == 0) {
+            break;
+        }
+        if (len + (size_t)n + 1 >= cap) {
+            char *nb;
+            cap = (len + (size_t)n + 1) * 2;
+            nb = realloc(buf, cap);
             if (!nb) {
                 free(buf);
-                pclose(fp);
                 return -1;
             }
             buf = nb;
         }
-        memcpy(buf + len, tmp, n);
-        len += n;
+        memcpy(buf + len, tmp, (size_t)n);
+        len += (size_t)n;
         buf[len] = '\0';
     }
-
-    int st = pclose(fp);
     *out = buf;
+    return 0;
+}
+
+int apt_util_spawn(char *const argv[], int flags, char **out) {
+    char resolved[PATH_MAX];
+    int pipefd[2] = {-1, -1};
+    pid_t pid;
+    int status = 0;
+    if (out) {
+        *out = NULL;
+    }
+    if (!argv || !argv[0] || find_executable(argv[0], resolved, sizeof(resolved)) != 0) {
+        return -1;
+    }
+    if (flags & APT_UTIL_SPAWN_CAPTURE) {
+        if (pipe(pipefd) != 0) {
+            return -1;
+        }
+        if (fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) != 0 ||
+            fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) != 0) {
+            close(pipefd[0]);
+            close(pipefd[1]);
+            return -1;
+        }
+    }
+    pid = fork();
+    if (pid < 0) {
+        if (pipefd[0] >= 0) {
+            close(pipefd[0]);
+            close(pipefd[1]);
+        }
+        return -1;
+    }
+    if (pid == 0) {
+        int nullfd;
+        if (flags & APT_UTIL_SPAWN_CAPTURE) {
+            close(pipefd[0]);
+            if (dup2(pipefd[1], STDOUT_FILENO) < 0) {
+                _exit(127);
+            }
+            close(pipefd[1]);
+        } else if (flags & APT_UTIL_SPAWN_NULL_STDOUT) {
+            nullfd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+            if (nullfd < 0 || dup2(nullfd, STDOUT_FILENO) < 0) {
+                _exit(127);
+            }
+            close(nullfd);
+        }
+        if (flags & APT_UTIL_SPAWN_NULL_STDERR) {
+            nullfd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+            if (nullfd < 0 || dup2(nullfd, STDERR_FILENO) < 0) {
+                _exit(127);
+            }
+            close(nullfd);
+        }
+        execve(resolved, argv, environ);
+        _exit(127);
+    }
+    if (flags & APT_UTIL_SPAWN_CAPTURE) {
+        close(pipefd[1]);
+        if (!out || read_fd_all(pipefd[0], out) != 0) {
+            close(pipefd[0]);
+            waitpid(pid, &status, 0);
+            return -1;
+        }
+        close(pipefd[0]);
+    }
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return -1;
+        }
+    }
+    return status;
+}
+
+int apt_util_spawn_timeout(char *const argv[], int flags, char **out) {
+    const char *to = getenv("APT_DOWNGRADE_CMD_TIMEOUT");
+    char *timed[66];
+    size_t i = 0;
+    size_t n = 0;
+    if (!to || to[0] == '\0' || strcmp(to, "0") == 0 || !timeout_is_numeric(to)) {
+        return apt_util_spawn(argv, flags, out);
+    }
+    timed[n++] = "timeout";
+    timed[n++] = (char *)to;
+    while (argv && argv[i] && n + 1 < sizeof(timed) / sizeof(timed[0])) {
+        timed[n++] = argv[i++];
+    }
+    if (argv && argv[i]) {
+        return -1;
+    }
+    timed[n] = NULL;
+    return apt_util_spawn(timed, flags, out);
+}
+
+static int wait_to_exitcode(int st) {
     if (st == -1) {
         return -1;
     }
@@ -76,17 +270,52 @@ int apt_util_run_capture(const char *cmd, char **out) {
     return -1;
 }
 
-int apt_util_version_compare(const char *a, const char *op, const char *b) {
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "dpkg --compare-versions %s %s %s", a, op, b);
-    int st = system(cmd);
-    if (st == -1) {
+int apt_util_run_capture(const char *cmd, char **out) {
+    char *copy;
+    char *argv[64];
+    int st;
+    if (out) {
+        *out = NULL;
+    }
+    if (!cmd || cmd[0] == '\0') {
         return -1;
     }
-    if (WIFEXITED(st) && WEXITSTATUS(st) == 0) {
-        return 1;
+    copy = strdup(cmd);
+    if (!copy) {
+        return -1;
     }
-    return 0;
+    if (split_hook(copy, argv, 64) < 0) {
+        free(copy);
+        return -1;
+    }
+    st = apt_util_spawn(argv, APT_UTIL_SPAWN_CAPTURE, out);
+    free(copy);
+    return wait_to_exitcode(st);
+}
+
+int apt_util_version_compare(const char *a, const char *op, const char *b) {
+    if (!apt_util_pkg_ver_ok(a) || !apt_util_pkg_ver_ok(b) || !op) {
+        return -1;
+    }
+    if (strcmp(op, "lt") != 0 && strcmp(op, "le") != 0 && strcmp(op, "eq") != 0 &&
+        strcmp(op, "ne") != 0 && strcmp(op, "ge") != 0 && strcmp(op, "gt") != 0) {
+        return -1;
+    }
+    {
+        char *argv[] = {"dpkg", "--compare-versions", (char *)a, (char *)op,
+                        (char *)b, NULL};
+        int st = apt_util_spawn(argv, 0, NULL);
+        if (st == -1 || !WIFEXITED(st)) {
+            return -1;
+        }
+        if (WEXITSTATUS(st) == 0) {
+            return 1;
+        }
+        if (WEXITSTATUS(st) == 1) {
+            return 0;
+        }
+        return -1;
+    }
 }
 
 int apt_util_parse_list_line(const char *line, const char *target_version,
@@ -135,54 +364,72 @@ int apt_util_parse_list_line(const char *line, const char *target_version,
     return 1;
 }
 
-int apt_util_load_installed(const char *list_cmd, const char *target_version,
+int apt_util_load_installed(const char *list_hook, const char *target_version,
                             AptPackage **packages, size_t *count) {
+    char *text = NULL;
+    char *line;
+    char *next;
+    int st;
+    size_t capacity = 0;
+
     *packages = NULL;
     *count = 0;
 
-    FILE *fp = popen(list_cmd, "r");
-    if (!fp) {
+    if (list_hook && list_hook[0] != '\0') {
+        st = apt_util_run_capture(list_hook, &text);
+    } else {
+        char *argv[] = {"apt", "list", "--installed", NULL};
+        st = wait_to_exitcode(apt_util_spawn(
+            argv, APT_UTIL_SPAWN_CAPTURE | APT_UTIL_SPAWN_NULL_STDERR, &text));
+    }
+    if (st != 0 || !text) {
+        free(text);
         return -1;
     }
 
-    size_t capacity = 0;
-    char line[2048];
-    while (fgets(line, sizeof(line), fp)) {
-        if (strncmp(line, "Listing", 7) == 0 || line[0] == '\n' ||
-            line[0] == '\0') {
-            continue;
-        }
-        size_t len = strlen(line);
-        if (len > 0 && line[len - 1] == '\n') {
-            line[len - 1] = '\0';
-        }
-
+    line = text;
+    while (line && *line) {
+        size_t len;
         AptPackage pkg;
-        if (!apt_util_parse_list_line(line, target_version, &pkg)) {
+        next = strchr(line, '\n');
+        if (next) {
+            *next = '\0';
+        }
+        len = strlen(line);
+        if (len > 0 && line[len - 1] == '\r') {
+            line[len - 1] = '\0';
+            len--;
+        }
+        if (strncmp(line, "Listing", 7) == 0 || line[0] == '\0') {
+            line = next ? next + 1 : NULL;
             continue;
         }
-
+        if (len >= 2047) {
+            line = next ? next + 1 : NULL;
+            continue;
+        }
+        if (!apt_util_parse_list_line(line, target_version, &pkg) ||
+            !apt_util_pkg_name_ok(pkg.name) || !apt_util_pkg_ver_ok(pkg.version)) {
+            line = next ? next + 1 : NULL;
+            continue;
+        }
         if (*count == capacity) {
+            AptPackage *tmp;
             capacity = capacity ? capacity * 2 : 32;
-            AptPackage *tmp = realloc(*packages, capacity * sizeof(AptPackage));
+            tmp = realloc(*packages, capacity * sizeof(AptPackage));
             if (!tmp) {
                 free(*packages);
                 *packages = NULL;
-                pclose(fp);
+                *count = 0;
+                free(text);
                 return -1;
             }
             *packages = tmp;
         }
         (*packages)[(*count)++] = pkg;
+        line = next ? next + 1 : NULL;
     }
-
-    int st = pclose(fp);
-    if (st == -1) {
-        free(*packages);
-        *packages = NULL;
-        *count = 0;
-        return -1;
-    }
+    free(text);
     return 0;
 }
 
@@ -288,7 +535,7 @@ int apt_util_series_index(const char *codename) {
 }
 
 int apt_util_read_os_codename(char *buf, size_t buflen) {
-    const char *path = getenv("APT_DOWNGRADE_OS_RELEASE");
+    const char *path = apt_util_env_hook("APT_DOWNGRADE_OS_RELEASE");
     if (!path || path[0] == '\0') {
         path = "/etc/os-release";
     }
@@ -382,41 +629,90 @@ int apt_util_name_allowed(char **include, size_t n_inc, char **exclude,
     return 0;
 }
 
-int apt_util_run_capture_timeout(const char *cmd, char **out) {
-    const char *to = getenv("APT_DOWNGRADE_CMD_TIMEOUT");
-    if (!to || to[0] == '\0' || strcmp(to, "0") == 0) {
-        return apt_util_run_capture(cmd, out);
+static int timeout_is_numeric(const char *to) {
+    size_t i;
+    if (!to || to[0] == '\0') {
+        return 0;
     }
-    /* timeout N sh -c 'cmd' */
-    size_t need = strlen(cmd) * 4 + 64;
-    char *quoted = malloc(need);
-    if (!quoted) {
-        return -1;
-    }
-    size_t j = 0;
-    quoted[j++] = '\'';
-    for (const char *p = cmd; *p && j + 4 < need; ++p) {
-        if (*p == '\'') {
-            quoted[j++] = '\'';
-            quoted[j++] = '\\';
-            quoted[j++] = '\'';
-            quoted[j++] = '\'';
-        } else {
-            quoted[j++] = *p;
+    for (i = 0; to[i] != '\0'; ++i) {
+        if (to[i] < '0' || to[i] > '9') {
+            return 0;
         }
     }
-    quoted[j++] = '\'';
-    quoted[j] = '\0';
-    char *wrapped = malloc(strlen(to) + strlen(quoted) + 32);
-    if (!wrapped) {
-        free(quoted);
+    return 1;
+}
+
+int apt_util_run_capture_timeout(const char *cmd, char **out) {
+    char *copy;
+    char *argv[64];
+    int st;
+    if (out) {
+        *out = NULL;
+    }
+    if (!cmd || cmd[0] == '\0') {
         return -1;
     }
-    sprintf(wrapped, "timeout %s sh -c %s", to, quoted);
-    free(quoted);
-    int st = apt_util_run_capture(wrapped, out);
-    free(wrapped);
+    copy = strdup(cmd);
+    if (!copy) {
+        return -1;
+    }
+    if (split_hook(copy, argv, 64) < 0) {
+        free(copy);
+        return -1;
+    }
+    st = apt_util_spawn_timeout(argv, APT_UTIL_SPAWN_CAPTURE, out);
+    free(copy);
+    return wait_to_exitcode(st);
+}
+
+int apt_util_apt_install_specs(char **specs, size_t count, int assume_yes) {
+    char **argv;
+    size_t n = 0;
+    size_t i;
+    int st;
+    if (!specs || count == 0) {
+        return -1;
+    }
+    argv = calloc(count + 5, sizeof(char *));
+    if (!argv) {
+        return -1;
+    }
+    argv[n++] = "apt";
+    argv[n++] = "install";
+    argv[n++] = "--allow-downgrades";
+    if (assume_yes) {
+        argv[n++] = "-y";
+    }
+    for (i = 0; i < count; ++i) {
+        if (!specs[i]) {
+            free(argv);
+            return -1;
+        }
+        argv[n++] = specs[i];
+    }
+    argv[n] = NULL;
+    st = apt_util_spawn(argv, 0, NULL);
+    free(argv);
     return st;
+}
+
+int apt_util_capture_policy(const char *pkg, char **out) {
+    const char *hook = apt_util_env_hook("APT_DOWNGRADE_POLICY_CMD");
+    if (!pkg || !apt_util_pkg_name_ok(pkg)) {
+        if (out) {
+            *out = NULL;
+        }
+        return -1;
+    }
+    if (hook && hook[0] != '\0') {
+        setenv("PACKAGE", pkg, 1);
+        return apt_util_run_capture_timeout(hook, out);
+    }
+    {
+        char *argv[] = {"apt-cache", "policy", (char *)pkg, NULL};
+        return wait_to_exitcode(apt_util_spawn_timeout(
+            argv, APT_UTIL_SPAWN_CAPTURE | APT_UTIL_SPAWN_NULL_STDERR, out));
+    }
 }
 
 void apt_util_progress(size_t i, size_t total, const char *label) {
@@ -439,10 +735,22 @@ void apt_util_progress(size_t i, size_t total, const char *label) {
     }
 }
 
+static int log_dir_ok(const char *dir) {
+    if (!dir || dir[0] != '/' || strstr(dir, "..") != NULL) {
+        return 0;
+    }
+    return 1;
+}
+
 int apt_util_log_apply(const char *line) {
-    const char *dir = getenv("APT_DOWNGRADE_LOG_DIR");
+    const char *dir = NULL;
     char path[768];
-    if (dir && dir[0] != '\0') {
+    int fd;
+    FILE *fp;
+    if (apt_util_env_hook("APT_DOWNGRADE_LOG_DIR")) {
+        dir = apt_util_env_hook("APT_DOWNGRADE_LOG_DIR");
+    }
+    if (dir && log_dir_ok(dir)) {
         snprintf(path, sizeof(path), "%s/apt-downgrade.log", dir);
         mkdir(dir, 0755);
     } else if (apt_util_is_root()) {
@@ -451,8 +759,13 @@ int apt_util_log_apply(const char *line) {
     } else {
         snprintf(path, sizeof(path), "./apt-downgrade-apply.log");
     }
-    FILE *fp = fopen(path, "a");
+    fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        return -1;
+    }
+    fp = fdopen(fd, "a");
     if (!fp) {
+        close(fd);
         return -1;
     }
     time_t now = time(NULL);
@@ -470,27 +783,132 @@ int apt_util_mirror_ok(const char *codename) {
     if (skip && skip[0] != '\0' && strcmp(skip, "0") != 0) {
         return 1;
     }
-    const char *custom = getenv("APT_DOWNGRADE_MIRROR_CHECK_CMD");
+    const char *custom = apt_util_env_hook("APT_DOWNGRADE_MIRROR_CHECK_CMD");
     char *out = NULL;
     int st;
     if (custom && custom[0] != '\0') {
         setenv("TARGET_SUITE", codename ? codename : "", 1);
         st = apt_util_run_capture_timeout(custom, &out);
         unsetenv("TARGET_SUITE");
-    } else {
-        char cmd[512];
-        snprintf(cmd, sizeof(cmd),
-                 "curl -fsI --max-time 8 "
-                 "http://archive.ubuntu.com/ubuntu/dists/%s/InRelease "
-                 ">/dev/null 2>&1 && echo OK",
+        {
+            int ok = (st == 0 && out && strstr(out, "OK") != NULL);
+            free(out);
+            return ok;
+        }
+    }
+    {
+        char url[512];
+        char *argv[] = {"curl", "-fsI", "--max-time", "8", url, NULL};
+        snprintf(url, sizeof(url), "https://%s/ubuntu/dists/%s/InRelease",
+                 apt_util_ubuntu_archive_host(),
                  codename ? codename : "");
-        st = apt_util_run_capture_timeout(cmd, &out);
+        st = wait_to_exitcode(apt_util_spawn_timeout(
+            argv, APT_UTIL_SPAWN_NULL_STDOUT | APT_UTIL_SPAWN_NULL_STDERR,
+            NULL));
+        return st == 0;
     }
-    int ok = (st == 0 && out && strstr(out, "OK") != NULL);
-    /* If curl missing, treat as ok (don't block offline builders) */
-    if (st != 0 && system("command -v curl >/dev/null 2>&1") != 0) {
-        ok = 1;
+}
+
+const char *apt_util_env_hook(const char *name) {
+    const char *allow;
+    const char *val;
+    if (!name) {
+        return NULL;
     }
-    free(out);
-    return ok;
+    allow = getenv("APT_DOWNGRADE_ALLOW_HOOKS");
+    if (!allow || strcmp(allow, "1") != 0) {
+        return NULL;
+    }
+    val = getenv(name);
+    if (!val || val[0] == '\0') {
+        return NULL;
+    }
+    return val;
+}
+
+int apt_util_pkg_name_ok(const char *name) {
+    size_t i;
+    if (!name || name[0] == '\0') {
+        return 0;
+    }
+    if (!((name[0] >= 'a' && name[0] <= 'z') ||
+          (name[0] >= '0' && name[0] <= '9'))) {
+        return 0;
+    }
+    for (i = 1; name[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)name[i];
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' ||
+            c == '.' || c == '-') {
+            continue;
+        }
+        /* optional architecture qualifier: pkg:amd64 */
+        if (c == ':') {
+            size_t j;
+            if (name[i + 1] == '\0') {
+                return 0;
+            }
+            for (j = i + 1; name[j] != '\0'; ++j) {
+                unsigned char a = (unsigned char)name[j];
+                if (!((a >= 'a' && a <= 'z') || (a >= '0' && a <= '9'))) {
+                    return 0;
+                }
+            }
+            return 1;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+int apt_util_pkg_ver_ok(const char *ver) {
+    size_t i;
+    if (!ver || ver[0] == '\0') {
+        return 0;
+    }
+    for (i = 0; ver[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)ver[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '.' || c == '+' || c == ':' ||
+            c == '~' || c == '-') {
+            continue;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+const char *apt_util_ubuntu_archive_host(void) {
+    struct utsname u;
+    if (uname(&u) != 0) {
+        return "archive.ubuntu.com";
+    }
+    if (strcmp(u.machine, "x86_64") == 0 || strcmp(u.machine, "amd64") == 0 ||
+        strcmp(u.machine, "i386") == 0 || strcmp(u.machine, "i686") == 0) {
+        return "archive.ubuntu.com";
+    }
+    return "ports.ubuntu.com";
+}
+
+static int suite_char(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+           (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+}
+
+int apt_util_suite_token_in(const char *line, const char *token) {
+    size_t tlen;
+    const char *p;
+    if (!line || !token || token[0] == '\0') {
+        return 0;
+    }
+    tlen = strlen(token);
+    p = line;
+    while ((p = strstr(p, token)) != NULL) {
+        int left_ok = (p == line) || !suite_char((unsigned char)p[-1]);
+        int right_ok = !suite_char((unsigned char)p[tlen]);
+        if (left_ok && right_ok) {
+            return 1;
+        }
+        p++;
+    }
+    return 0;
 }
