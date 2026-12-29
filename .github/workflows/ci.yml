@@ -21,7 +21,7 @@ jobs:
     name: Lint & metadata
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install tools
         run: |
@@ -56,7 +56,7 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04]
         compiler: [gcc, clang]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install toolchain
         run: |
@@ -87,7 +87,7 @@ jobs:
     needs: build-test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install packaging tools
         run: |
@@ -137,7 +137,7 @@ jobs:
           tar -tf "dist/apt-downgrade_${full}.tar.xz" | grep -q 'src/i18n.c'
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: apt-downgrade-packages
           path: |
@@ -175,16 +175,20 @@ jobs:
       image: ${{ matrix.image }}
       options: --user root
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install build deps (${{ matrix.distro }})
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential debhelper make ca-certificates dpkg-dev
+            build-essential debhelper make ca-certificates dpkg-dev passwd util-linux
 
       - name: Build & test
-        run: make clean test CFLAGS="-Wall -Wextra -O2 -Werror"
+        run: |
+          make clean build CFLAGS="-Wall -Wextra -O2 -Werror"
+          useradd --create-home --shell /bin/bash ciuser
+          chown -R ciuser:ciuser "$PWD"
+          runuser -u ciuser -- make test CFLAGS="-Wall -Wextra -O2 -Werror"
 
       - name: Local .deb
         run: |
