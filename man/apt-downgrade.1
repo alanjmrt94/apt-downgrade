@@ -1,4 +1,4 @@
-.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.1" "User Commands"
+.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.3-beta" "User Commands"
 .SH NAME
 apt-downgrade \- downgrade installed packages (by version, phasing, proposed, or release)
 .SH SYNOPSIS
@@ -31,9 +31,12 @@ In the default
 .B package
 mode it lists installed packages that match an exact version
 (\fB\-\-current\fR), then proposes an
-.B apt install
+.B apt install \-\-allow\-downgrades
 command pinning those packages to
 .IR target .
+Package, phasing and proposed apply after confirmation unless
+.B \-\-dry\-run
+is given. Root is required before the prompt.
 Multiple pairs may be given by repeating
 .B \-\-current/\-\-downgrade
 or with
@@ -60,6 +63,13 @@ Default is dry\-run; applying requires
 and root (use
 .B \-\-apply
 ).
+If both
+.B \-\-apply
+and
+.B \-\-dry\-run
+are given,
+.B \-\-dry\-run
+wins.
 .PP
 Listing and
 .B \-\-dry\-run
@@ -152,27 +162,38 @@ Invalid arguments, failed listing, missing root for apply, or apt failure.
 .B APT_DOWNGRADE_LANG
 Force UI language. Unsupported locales fall back to English.
 .TP
+.B APT_DOWNGRADE_ALLOW_HOOKS
+Must be
+.B 1
+to honour test\-only path and command overrides.
+.TP
 .B APT_DOWNGRADE_LIST_CMD
-Override the installed\-package listing command (tests).
+Override the installed\-package listing command (tests; requires
+.BR APT_DOWNGRADE_ALLOW_HOOKS=1 ).
 .TP
 .B APT_DOWNGRADE_POLICY_CMD
 Override
 .B apt\-cache policy
 (tests; may use
-.BR PACKAGE ).
+.BR PACKAGE ;
+requires
+.BR APT_DOWNGRADE_ALLOW_HOOKS=1 ).
 .TP
 .B APT_DOWNGRADE_OS_RELEASE
 Path to an
 .B os\-release
-file (tests / release mode).
+file (tests / release mode; requires
+.BR APT_DOWNGRADE_ALLOW_HOOKS=1 ).
 .TP
 .B APT_DOWNGRADE_SOURCES_DIR
 Alternate
 .B /etc/apt
-root for source classification (tests).
+root for source classification (tests; requires
+.BR APT_DOWNGRADE_ALLOW_HOOKS=1 ).
 .TP
 .B APT_DOWNGRADE_RELEASE_PROBE_CMD
-Command to probe package availability in the target suite (tests).
+Command to probe package availability in the target suite (tests; requires
+.BR APT_DOWNGRADE_ALLOW_HOOKS=1 ).
 .TP
 .B APT_DOWNGRADE_FORCE_NONROOT
 If set to a non\-empty value other than

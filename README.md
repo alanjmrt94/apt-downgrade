@@ -11,7 +11,7 @@ Command-line tool to downgrade packages on Ubuntu/Debian.
 - **release** (experimental): plan a move toward an older Ubuntu series.
 - **proposed**: roll back packages installed from `*-proposed` or nightly pockets.
 
-**Version:** 1.5.1 — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI.
+**Version:** 1.5.3-beta — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI. This is a beta: apply on a disposable system first.
 
 ## Usage
 
@@ -51,10 +51,14 @@ Localized man page example: `man -L es 1 apt-downgrade`.
 
 1. Lists packages with `apt list --installed` (no root required).
 2. Filters packages that match `--current` exactly (or each `--map` pair).
-3. Shows a summary and the `apt install ...` command.
+3. Shows a summary and the `apt install --allow-downgrades ...` command.
 4. With `--dry-run` / `--json`, exits without changes.
-5. Otherwise asks for confirmation (`y/N`) unless `--yes` is used.
-6. Installing requires root; if privileges are missing, it fails with a clear message.
+5. Installing requires root; if privileges are missing, it fails before asking.
+6. Otherwise asks for confirmation (`y/N`) unless `--yes` is used. `--yes` also passes `-y` to apt.
+
+Package, **phasing** and **proposed** apply after confirmation. **release** stays
+in dry-run unless `--apply` is given. If `--apply` and `--dry-run` are both
+present, dry-run wins.
 
 ### Release warnings
 
@@ -64,7 +68,9 @@ Essential packages are not auto-removed unless `--allow-essential-changes`.
 The planner probes package availability with isolated apt lists of the **target**
 suite, not the current series. Apply aborts if that probe finds no packages.
 Identity rewrite is skipped if apply fails. `--restore-sources` keeps the Ubuntu
-`/etc/os-release` symlink and restores the target file content.
+`/etc/os-release` symlink and restores the target file content. Restore also
+requires `--yes` and `--i-understand-this-can-break-ubuntu`. The isolated probe
+uses HTTPS against the matching Ubuntu archive host (`archive` or `ports`).
 
 ## Local development
 
@@ -72,7 +78,7 @@ Identity rewrite is skipped if apply fails. `--restore-sources` keeps the Ubuntu
 
 ```bash
 sudo apt update
-sudo apt install build-essential debhelper
+sudo apt install build-essential debhelper curl
 # To sign and upload to the PPA:
 sudo apt install devscripts dput
 ```
@@ -86,7 +92,7 @@ make test           # fixture tests (does not modify the system)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # install to /usr/bin (use DESTDIR=... for staging)
 make uninstall
-make package        # creates dist/apt-downgrade_1.5.1-1_amd64.deb
+make package        # creates dist/apt-downgrade_1.5.3-1~beta1_amd64.deb
 make deb            # debhelper binary package → dist/
 make deb-src        # source package → dist/
 make sign           # sign the .changes in dist/
@@ -116,7 +122,7 @@ It does **not** upload to the PPA (use `make ppa-series-upload` locally with you
 Install the local `.deb` (only if you want):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.1-1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.3-1~beta1_amd64.deb
 ```
 
 ### Language
@@ -135,10 +141,15 @@ APT_DOWNGRADE_LANG=zh_TW apt-downgrade --help
 Supported: `en` (default), `es`, `pt`, `pt_BR`, `fr`, `de`, `it`, `ru`,
 `zh_CN`, `zh_TW`, `ja`, `ko`, `ar`, `hi`, `nl`, `pl`, `tr`, `gl`, `ca`, `eu`.
 
-### Test environment variable
+### Test environment variables
 
+Test overrides are honoured only when `APT_DOWNGRADE_ALLOW_HOOKS=1`.
 `APT_DOWNGRADE_LIST_CMD` overrides the installed-package listing command (default
-`apt list --installed 2>/dev/null`). Tests use `cat` on a fixture.
+`apt list --installed`). Tests use `cat` on a fixture. Hooks are split on
+whitespace and executed with `execve`; shell metacharacters are rejected.
+`APT_DOWNGRADE_OS_RELEASE` and `APT_DOWNGRADE_SOURCES_DIR` follow the same gate.
+Production commands (`apt`, `apt-get`, `dpkg`, `curl`) also run without a shell.
+`curl` is recommended at runtime for the release mirror check.
 
 ## Layout
 
@@ -187,7 +198,7 @@ On 25.04 / 25.10 the PPA has **no** series: install a `.deb` built locally/CI, o
 the nearest published series (`noble` / `resolute`) if appropriate.
 
 - `Build-Depends: debhelper (>= 12)` (available since focal).
-- PPA publishes `1.5.1-1~SERIES1` (e.g. `1.5.1-1~jammy1`) for uploadable series only.
+- PPA publishes `1.5.3-1~beta1~SERIES1` (e.g. `1.5.3-1~beta1~jammy1`) for uploadable series only.
 
 ### Shell completions
 
@@ -258,8 +269,9 @@ sudo apt install apt-downgrade
 
 ### Update
 
-Bump `VERSION` / `DEB_VERSION` in the `Makefile` (and align `debian/changelog`),
-then `make ppa-series-upload`.
+Bump `VERSION` / `DEB_VERSION` / `DISPLAY_VERSION` in the `Makefile` (and align
+`debian/changelog`), then `make ppa-series-upload`. A beta uses
+`DEB_VERSION=1~beta1` so a later `1.5.3-1` sorts newer.
 
 ## Maintainer vs Debian Developer
 

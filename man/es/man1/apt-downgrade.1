@@ -1,4 +1,4 @@
-.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.1" "Órdenes de usuario"
+.TH APT-DOWNGRADE 1 "December 2026" "apt-downgrade 1.5.3-beta" "Órdenes de usuario"
 .SH NOMBRE
 apt-downgrade \- bajar paquetes instalados (versión, phasing, proposed o release)
 .SH SINOPSIS
@@ -31,9 +31,12 @@ En el modo
 .B package
 (por defecto) busca la versión exacta
 (\fB\-\-current\fR) y propone
-.B apt install
+.B apt install \-\-allow\-downgrades
 hacia
 .IR objetivo .
+Package, phasing y proposed aplican tras confirmar, salvo
+.BR \-\-dry\-run .
+Se exige root antes del prompt.
 Se admiten varios pares con
 .B \-\-current/\-\-downgrade
 o
@@ -58,6 +61,12 @@ Por defecto es dry\-run; aplicar exige
 .B \-\-i\-understand\-this\-can\-break\-ubuntu
 y root
 (\fB\-\-apply\fR).
+Si aparecen
+.B \-\-apply
+y
+.B \-\-dry\-run
+juntos, gana
+.BR \-\-dry\-run .
 .PP
 Listar y
 .B \-\-dry\-run
@@ -119,13 +128,15 @@ Restaurar backups
 Guardar plan shell.
 .SH ENTORNO
 .B APT_DOWNGRADE_LANG ,
+.B APT_DOWNGRADE_ALLOW_HOOKS ,
 .B APT_DOWNGRADE_LIST_CMD ,
 .B APT_DOWNGRADE_POLICY_CMD ,
 .B APT_DOWNGRADE_OS_RELEASE ,
 .B APT_DOWNGRADE_SOURCES_DIR ,
 .B APT_DOWNGRADE_RELEASE_PROBE_CMD ,
 .B APT_DOWNGRADE_FORCE_NONROOT
-(ver man en inglés para detalle).
+(ver man en inglés para detalle). Los overrides de tests solo aplican con
+.BR APT_DOWNGRADE_ALLOW_HOOKS=1 .
 .SH EJEMPLOS
 .nf
 apt\-downgrade \-\-current 1.2.3\-1 \-\-downgrade 1.0.0\-1 \-\-dry\-run

@@ -11,7 +11,7 @@ Herramienta de línea de comandos para hacer downgrade de paquetes en Ubuntu/Deb
 - **release** (experimental): plan hacia una release Ubuntu anterior.
 - **proposed**: revertir paquetes instalados desde `*-proposed` o pockets nightly.
 
-**Versión:** 1.5.1 — phasing, rollback proposed/nightly, release experimental, stonking, completions, CI sanitización.
+**Versión:** 1.5.3-beta — phasing, rollback proposed/nightly, release experimental, stonking, completions, CI sanitización. Es una beta: conviene probar apply en un sistema descartable.
 
 ## Uso
 
@@ -51,10 +51,14 @@ Man en español: `man -L es 1 apt-downgrade`.
 
 1. Lista paquetes con `apt list --installed` (no requiere root).
 2. Filtra coincidencias exactas de `--current` (o cada `--map`).
-3. Muestra resumen y el comando `apt install ...`.
+3. Muestra resumen y el comando `apt install --allow-downgrades ...`.
 4. Con `--dry-run` / `--json` termina sin cambios.
-5. Sin dry-run, pide confirmación salvo `--yes`.
-6. La instalación exige root.
+5. La instalación exige root; si faltan privilegios, falla antes de preguntar.
+6. Si no, pide confirmación salvo `--yes`. `--yes` también pasa `-y` a apt.
+
+Package, **phasing** y **proposed** aplican después de confirmar. **release**
+queda en dry-run salvo `--apply`. Si están `--apply` y `--dry-run` juntos, gana
+dry-run.
 
 ### Advertencias de release
 
@@ -64,7 +68,9 @@ eliminan solos salvo `--allow-essential-changes`.
 El planner consulta paquetes con lists apt aisladas de la serie **destino**,
 no de la serie actual. El apply aborta si ese probe no encuentra paquetes.
 Si el apply falla, no reescribe la identidad. `--restore-sources` conserva el
-symlink de `/etc/os-release` y restaura el contenido del archivo destino.
+symlink de `/etc/os-release` y restaura el contenido del archivo destino. Restore
+también exige `--yes` y `--i-understand-this-can-break-ubuntu`. El probe aislado
+usa HTTPS contra el host de archivo Ubuntu que corresponda (`archive` o `ports`).
 
 ## Desarrollo local
 
@@ -72,7 +78,7 @@ symlink de `/etc/os-release` y restaura el contenido del archivo destino.
 
 ```bash
 sudo apt update
-sudo apt install build-essential debhelper
+sudo apt install build-essential debhelper curl
 # Para firmar y subir al PPA:
 sudo apt install devscripts dput
 ```
@@ -86,7 +92,7 @@ make test           # tests con fixtures (sin tocar el sistema)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # instala en /usr/bin (usar DESTDIR=... para staging)
 make uninstall
-make package        # genera dist/apt-downgrade_1.5.1-1_amd64.deb
+make package        # genera dist/apt-downgrade_1.5.3-1~beta1_amd64.deb
 make deb            # paquete binario con debhelper → dist/
 make deb-src        # paquete fuente → dist/
 make sign           # firma el .changes en dist/
@@ -115,7 +121,7 @@ No sube al PPA (eso sigue siendo `make ppa-series-upload` en local con tu GPG).
 Instalar el `.deb` local (solo si lo querés):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.1-1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.3-1~beta1_amd64.deb
 ```
 
 ### Idioma
@@ -134,10 +140,16 @@ APT_DOWNGRADE_LANG=zh_TW apt-downgrade --help
 Idiomas soportados: `en` (default), `es`, `pt`, `pt_BR`, `fr`, `de`, `it`, `ru`,
 `zh_CN`, `zh_TW`, `ja`, `ko`, `ar`, `hi`, `nl`, `pl`, `tr`, `gl`, `ca`, `eu`.
 
-### Variable de entorno (tests)
+### Variables de entorno (tests)
 
+Los overrides de test solo aplican con `APT_DOWNGRADE_ALLOW_HOOKS=1`.
 `APT_DOWNGRADE_LIST_CMD` permite reemplazar el comando de listado (por defecto
-`apt list --installed 2>/dev/null`). Los tests usan `cat` sobre un fixture.
+`apt list --installed`). Los tests usan `cat` sobre un fixture. Los hooks se
+parten por espacios y se ejecutan con `execve`; se rechazan metacaracteres de
+shell. `APT_DOWNGRADE_OS_RELEASE` y `APT_DOWNGRADE_SOURCES_DIR` usan la misma
+puerta. Los comandos de producción (`apt`, `apt-get`, `dpkg`, `curl`) también
+corren sin shell. `curl` se recomienda en runtime para el check de espejo de
+release.
 
 ## Estructura
 
@@ -186,7 +198,7 @@ En 25.04 / 25.10 el PPA **no** tiene serie: usá un `.deb` local/CI o la serie
 publicada más cercana (`noble` / `resolute`) si aplica.
 
 - `Build-Depends: debhelper (>= 12)` (disponible desde focal).
-- El PPA publica `1.5.1-1~SERIE1` solo para series uploadables.
+- El PPA publica `1.5.3-1~beta1~SERIE1` solo para series uploadables.
 
 ### Completions
 
@@ -254,8 +266,9 @@ sudo apt install apt-downgrade
 
 ### Actualizar
 
-Bump `VERSION` / `DEB_VERSION` en el `Makefile` (y alineá `debian/changelog`),
-luego `make ppa-series-upload`.
+Bump `VERSION` / `DEB_VERSION` / `DISPLAY_VERSION` en el `Makefile` (y alineá
+`debian/changelog`), luego `make ppa-series-upload`. Una beta usa
+`DEB_VERSION=1~beta1` para que un `1.5.3-1` posterior quede más nuevo.
 
 ## Maintainer vs Debian Developer
 
