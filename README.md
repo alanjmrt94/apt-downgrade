@@ -110,7 +110,8 @@ CI uses `make test`, `scripts/ci-check-metadata.sh`, and
 
 ### CI (GitHub Actions)
 
-On every push/PR to `main`:
+On pushes/PRs to `main` that change code, packaging, tests, or CI.
+Markdown-only changes (`**.md`) do not start this workflow.
 
 1. **Lint & metadata** — `shellcheck`, `bash -n`, VERSION/changelog/LICENSE consistency, sanitized docs  
 2. **Build/test** — `gcc`/`clang` × Ubuntu 22.04/24.04 with `-Werror`, tests and real dry-run  
@@ -276,12 +277,6 @@ Bump `VERSION` / `DEB_VERSION` in the `Makefile` (and align `debian/changelog`
 and the test that checks `--help`). Man pages take the version from the
 Makefile at build time. Then `make ppa-series-upload`. A beta uses
 `DEB_VERSION=1~beta1` so a later `1.5.5-1` sorts newer.
-
-## Maintainer vs Debian Developer
-
-You are the package maintainer via the `Maintainer:` field in `debian/control`.
-That is enough for the PPA. Being an official Debian Developer is a separate
-process and is **not** required: https://www.debian.org/devel/join/newmaint
 
 ## Notes
 

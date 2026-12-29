@@ -109,7 +109,8 @@ Helpers solo locales (gitignore; no se pushean): `scripts/build-deb.sh`,
 
 ### CI (GitHub Actions)
 
-En cada push/PR a `main` corre:
+En pushes/PRs a `main` que tocan código, packaging, tests o CI.
+Los cambios solo de Markdown (`**.md`) no disparan este workflow.
 
 1. **Lint & metadata** — `shellcheck`, `bash -n`, consistencia VERSION/changelog/LICENSE, docs sanitizadas  
 2. **Build/test** — matriz `gcc`/`clang` × Ubuntu 22.04/24.04 con `-Werror`, tests y dry-run real  
@@ -273,12 +274,6 @@ Bump `VERSION` / `DEB_VERSION` en el `Makefile` (y alineá `debian/changelog`
 y el test que mira `--help`). Las man toman la versión del Makefile al
 compilar. Luego `make ppa-series-upload`. Una beta usa `DEB_VERSION=1~beta1`
 para que un `1.5.5-1` posterior quede más nuevo.
-
-## Maintainer vs Debian Developer
-
-Sos maintainer del paquete con el campo `Maintainer:` en `debian/control`.
-Eso alcanza para el PPA. Ser Debian Developer oficial es otro proceso y **no**
-es necesario: https://www.debian.org/devel/join/newmaint
 
 ## Notas
 
