@@ -82,9 +82,35 @@ jobs:
           grep -q '"packages"' /tmp/plan.json
           grep -q '"command"' /tmp/plan.json
 
+  build-test-arm:
+    name: Build/test (arm64)
+    needs: lint
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+
+      - name: Build with -Werror
+        run: make clean build CFLAGS="-Wall -Wextra -O2 -Werror"
+
+      - name: Unit/fixture tests
+        run: make test CFLAGS="-Wall -Wextra -O2 -Werror"
+
+      - name: Local .deb for host arch
+        run: |
+          make package
+          deb="$(ls dist/apt-downgrade_*.deb)"
+          dpkg-deb -I "$deb" | grep -q 'Architecture: arm64'
+          dpkg-deb -x "$deb" /tmp/pkg
+          /tmp/pkg/usr/bin/apt-downgrade --help | grep -q -- "--dry-run"
+
   package:
     name: Package & lintian
-    needs: build-test
+    needs: [build-test, build-test-arm]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -106,6 +132,12 @@ jobs:
           test -f /tmp/apt-downgrade-pkg/usr/share/man/man1/apt-downgrade.1.gz
           test -f /tmp/apt-downgrade-pkg/usr/share/man/es/man1/apt-downgrade.1.gz
           test -f /tmp/apt-downgrade-pkg/usr/share/man/ja/man1/apt-downgrade.1.gz
+          ver="$(make -s print-display-version)"
+          zgrep -q "apt-downgrade ${ver}" /tmp/apt-downgrade-pkg/usr/share/man/man1/apt-downgrade.1.gz
+          if zgrep -q '@DISPLAY_VERSION@' /tmp/apt-downgrade-pkg/usr/share/man/man1/apt-downgrade.1.gz; then
+            echo "FAIL: packaged man still has @DISPLAY_VERSION@"
+            exit 1
+          fi
           lintian --fail-on error,warning \
             --suppress-tags initial-upload-closes-no-bugs \
             "$deb"
@@ -113,7 +145,8 @@ jobs:
       - name: debhelper binary build + lintian
         run: |
           make deb
-          changes="$(ls dist/apt-downgrade_*_amd64.changes)"
+          arch="$(dpkg --print-architecture)"
+          changes="$(ls dist/apt-downgrade_*_"${arch}".changes)"
           lintian --fail-on error,warning \
             --suppress-tags initial-upload-closes-no-bugs \
             "$changes"
@@ -145,7 +178,7 @@ jobs:
             dist/apt-downgrade_*.dsc
             dist/apt-downgrade_*.tar.xz
             dist/apt-downgrade_*_source.changes
-            dist/apt-downgrade_*_amd64.changes
+            dist/apt-downgrade_*_*.changes
             dist/apt-downgrade_*.buildinfo
           if-no-files-found: error
 
