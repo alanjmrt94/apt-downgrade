@@ -11,7 +11,7 @@ Command-line tool to downgrade packages on Ubuntu/Debian.
 - **release** (experimental): plan a move toward an older Ubuntu series.
 - **proposed**: roll back packages installed from `*-proposed` or nightly pockets.
 
-**Version:** 1.5.3-beta — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI. This is a beta: apply on a disposable system first.
+**Version:** 1.5.5-beta — phasing, proposed/nightly rollback, experimental release, stonking, completions, sanitization CI. This is a beta: apply on a disposable system first.
 
 ## Usage
 
@@ -92,7 +92,7 @@ make test           # fixture tests (does not modify the system)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # install to /usr/bin (use DESTDIR=... for staging)
 make uninstall
-make package        # creates dist/apt-downgrade_1.5.3-1~beta1_amd64.deb
+make package        # creates dist/apt-downgrade_1.5.5-1~beta1_<arch>.deb
 make deb            # debhelper binary package → dist/
 make deb-src        # source package → dist/
 make sign           # sign the .changes in dist/
@@ -114,15 +114,16 @@ On every push/PR to `main`:
 
 1. **Lint & metadata** — `shellcheck`, `bash -n`, VERSION/changelog/LICENSE consistency, sanitized docs  
 2. **Build/test** — `gcc`/`clang` × Ubuntu 22.04/24.04 with `-Werror`, tests and real dry-run  
-3. **Package & lintian** — `make package`, `debhelper` build, source package, artifacts  
-4. **Distro matrix** — containers `focal`…`stonking`: build, test, `.deb`, and `~series1` source  
+3. **Build/test (arm64)** — same tests on `ubuntu-24.04-arm`, plus a host-arch `.deb`  
+4. **Package & lintian** — `make package`, `debhelper` build, source package, artifacts  
+5. **Distro matrix** — containers `focal`…`stonking`: build, test, `.deb`, and `~series1` source  
 
 It does **not** upload to the PPA (use `make ppa-series-upload` locally with your GPG key).
 
 Install the local `.deb` (only if you want):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.3-1~beta1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.5-1~beta1_amd64.deb
 ```
 
 ### Language
@@ -198,7 +199,9 @@ On 25.04 / 25.10 the PPA has **no** series: install a `.deb` built locally/CI, o
 the nearest published series (`noble` / `resolute`) if appropriate.
 
 - `Build-Depends: debhelper (>= 12)` (available since focal).
-- PPA publishes `1.5.3-1~beta1~SERIES1` (e.g. `1.5.3-1~beta1~jammy1`) for uploadable series only.
+- PPA publishes `1.5.5-1~beta1~SERIES1` (e.g. `1.5.5-1~beta1~jammy1`) for uploadable series only.
+- Target PPA architectures: `amd64` and `arm64`. `make package` names the `.deb` after the host arch.
+- Man pages keep `@DISPLAY_VERSION@` in git; `make package` / `debhelper` stamp `DISPLAY_VERSION` from the Makefile.
 
 ### Shell completions
 
@@ -269,9 +272,10 @@ sudo apt install apt-downgrade
 
 ### Update
 
-Bump `VERSION` / `DEB_VERSION` / `DISPLAY_VERSION` in the `Makefile` (and align
-`debian/changelog`), then `make ppa-series-upload`. A beta uses
-`DEB_VERSION=1~beta1` so a later `1.5.3-1` sorts newer.
+Bump `VERSION` / `DEB_VERSION` in the `Makefile` (and align `debian/changelog`
+and the test that checks `--help`). Man pages take the version from the
+Makefile at build time. Then `make ppa-series-upload`. A beta uses
+`DEB_VERSION=1~beta1` so a later `1.5.5-1` sorts newer.
 
 ## Maintainer vs Debian Developer
 
