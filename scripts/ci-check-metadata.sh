@@ -66,6 +66,26 @@ if [[ "$script_version" != "$FULL" ]]; then
   fail=1
 fi
 
+# Las man fuente no deben llevar la versión hardcodeada: el build estampa DISPLAY_VERSION.
+man_files=()
+while IFS= read -r man_file; do
+  man_files+=("$man_file")
+done < <(find man -name 'apt-downgrade.1' | sort)
+if [[ "${#man_files[@]}" -eq 0 ]]; then
+  echo "FAIL: no man pages found"
+  fail=1
+fi
+for man_file in "${man_files[@]}"; do
+  if ! grep -q '@DISPLAY_VERSION@' "$man_file"; then
+    echo "FAIL: ${man_file} must use @DISPLAY_VERSION@ in .TH"
+    fail=1
+  fi
+  if grep -Eq 'apt-downgrade [0-9]+\.[0-9]+\.[0-9]+' "$man_file"; then
+    echo "FAIL: ${man_file} still hardcodes a package version"
+    fail=1
+  fi
+done
+
 if [[ "$fail" -ne 0 ]]; then
   echo "Metadata checks failed"
   exit 1

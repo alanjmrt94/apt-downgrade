@@ -9,7 +9,7 @@
 #include <sys/wait.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.3-beta"
+#define APT_DOWNGRADE_VERSION "dev"
 #endif
 
 typedef struct {

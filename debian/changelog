@@ -1,3 +1,13 @@
+apt-downgrade (1.5.5-1~beta1) resolute; urgency=medium
+
+  * Keep 1.5.5 as a beta release.
+  * Enlarge source path buffers so Focal builds with -Werror.
+  * Detect the installed apt policy origin without the dpkg database path.
+  * Stamp man page versions from the Makefile.
+  * Name local packages after the host architecture and test arm64 in CI.
+
+ -- alanjmrt94 <alanjmartinez94@gmail.com>  Mon, 28 Dec 2026 22:45:30 -0300
+
 apt-downgrade (1.5.3-1~beta1) resolute; urgency=medium
 
   * Mark 1.5.3 as a beta release.

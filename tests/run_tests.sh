@@ -85,7 +85,7 @@ echo "== Tests de CLI (en) =="
 
 assert_exit 0 "$BIN" --help
 assert_stdout_contains "apt-downgrade"
-assert_stdout_contains "1.5.3-beta"
+assert_stdout_contains "1.5.5-beta"
 assert_stdout_contains "Usage:"
 assert_stdout_contains "--dry-run"
 assert_stdout_contains "--json"

@@ -1,7 +1,7 @@
 # Makefile para apt-downgrade
 
 PACKAGE_NAME = apt-downgrade
-VERSION = 1.5.3
+VERSION = 1.5.5
 DEB_VERSION = 1~beta1
 DISPLAY_VERSION = $(VERSION)-beta
 FULL_VERSION = $(VERSION)-$(DEB_VERSION)
@@ -25,7 +25,8 @@ PARENT_DIR = ..
 CC = gcc
 # ?= para respetar CFLAGS de dpkg-buildflags (-g, hardening) en `make deb`
 CFLAGS ?= -Wall -Wextra -O2
-CFLAGS += -DAPT_DOWNGRADE_VERSION=\"$(DISPLAY_VERSION)\"
+# Fuera de CFLAGS: un `make CFLAGS=...` de CI no debe perder la versión.
+VERSION_CPPFLAGS = -DAPT_DOWNGRADE_VERSION=\"$(DISPLAY_VERSION)\"
 LDFLAGS =
 
 SOURCES = $(SRC_DIR)/main.c $(SRC_DIR)/i18n.c $(SRC_DIR)/mode_msgs.c \
@@ -35,6 +36,7 @@ TARGET = $(BUILD_DIR)/$(PACKAGE_NAME)
 
 PREFIX ?= /usr
 BINDIR = $(PREFIX)/bin
+DEB_ARCH ?= $(shell dpkg --print-architecture 2>/dev/null || echo amd64)
 
 # Series publicables en Launchpad PPA (plucky/questing obsolete para upload).
 # Override: SERIES="jammy noble". CI puede seguir buildeando plucky/questing.
@@ -42,15 +44,18 @@ PPA_SERIES ?= focal jammy noble resolute stonking
 
 .PHONY: all clean clean-build build package install uninstall test \
 	deb deb-src sign upload ppa-release ppa-series ppa-series-upload \
-	load-ppa-env gather-dist
+	load-ppa-env gather-dist print-display-version
 
 all: build
 
+print-display-version:
+	@echo $(DISPLAY_VERSION)
+
 build: $(TARGET)
 
-$(TARGET): $(SOURCES)
+$(TARGET): $(SOURCES) Makefile
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) -o $(TARGET) $(SOURCES) $(LDFLAGS)
+	$(CC) $(CFLAGS) $(VERSION_CPPFLAGS) -o $(TARGET) $(SOURCES) $(LDFLAGS)
 
 # Mueve artefactos de dpkg-buildpackage (padre) a dist/
 gather-dist:
@@ -111,11 +116,15 @@ package: clean-build build
 	@install -m 755 $(TARGET) $(BUILD_DIR)/package/usr/bin/$(PACKAGE_NAME)
 	@strip --strip-unneeded $(BUILD_DIR)/package/usr/bin/$(PACKAGE_NAME)
 	@install -m 644 man/$(PACKAGE_NAME).1 $(BUILD_DIR)/package/usr/share/man/man1/
+	@sed -i "s/@DISPLAY_VERSION@/$(DISPLAY_VERSION)/g" \
+		$(BUILD_DIR)/package/usr/share/man/man1/$(PACKAGE_NAME).1
 	@gzip -9n -f $(BUILD_DIR)/package/usr/share/man/man1/$(PACKAGE_NAME).1
 	@for loc in es pt pt_BR fr de it ru zh_CN zh_TW ja ko ar hi nl pl tr gl ca eu; do \
 		install -d -m 755 $(BUILD_DIR)/package/usr/share/man/$$loc/man1; \
 		install -m 644 man/$$loc/man1/$(PACKAGE_NAME).1 \
 			$(BUILD_DIR)/package/usr/share/man/$$loc/man1/; \
+		sed -i "s/@DISPLAY_VERSION@/$(DISPLAY_VERSION)/g" \
+			$(BUILD_DIR)/package/usr/share/man/$$loc/man1/$(PACKAGE_NAME).1; \
 		gzip -9n -f $(BUILD_DIR)/package/usr/share/man/$$loc/man1/$(PACKAGE_NAME).1; \
 	done
 	@install -m 644 README.md $(BUILD_DIR)/package/usr/share/doc/$(PACKAGE_NAME)/
@@ -127,7 +136,7 @@ package: clean-build build
 	@{ \
 		echo "Package: $(PACKAGE_NAME)"; \
 		echo "Version: $(FULL_VERSION)"; \
-		echo "Architecture: amd64"; \
+		echo "Architecture: $(DEB_ARCH)"; \
 		echo "Maintainer: alanjmrt94 <alanjmartinez94@gmail.com>"; \
 		echo "Depends: libc6 (>= 2.31)"; \
 		echo "Recommends: curl"; \
@@ -142,8 +151,8 @@ package: clean-build build
 		echo " experimental release-downgrade planner. This upload is a beta."; \
 	} > $(BUILD_DIR)/package/DEBIAN/control
 	@cd $(BUILD_DIR)/package && find usr -type f -exec md5sum {} \; > DEBIAN/md5sums
-	@dpkg-deb --root-owner-group --build $(BUILD_DIR)/package $(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_amd64.deb
-	@echo "Paquete creado: $(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_amd64.deb"
+	@dpkg-deb --root-owner-group --build $(BUILD_DIR)/package $(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_$(DEB_ARCH).deb
+	@echo "Paquete creado: $(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_$(DEB_ARCH).deb"
 
 # Paquete binario con debhelper (artefactos en dist/; sin firmar)
 deb: clean-build load-ppa-env
@@ -180,7 +189,7 @@ sign: load-ppa-env
 	fi; \
 	changes="$(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_source.changes"; \
 	if [ ! -f "$$changes" ]; then \
-		changes="$(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_amd64.changes"; \
+		changes="$(DIST_DIR)/$(PACKAGE_NAME)_$(FULL_VERSION)_$(DEB_ARCH).changes"; \
 	fi; \
 	if [ ! -f "$$changes" ]; then \
 		echo "No existe .changes en $(DIST_DIR)/ — ejecutá 'make deb-src' o 'make deb' primero."; \
