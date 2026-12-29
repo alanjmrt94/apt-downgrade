@@ -16,11 +16,11 @@
 #include <unistd.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.3-beta"
+#define APT_DOWNGRADE_VERSION "dev"
 #endif
 
 typedef struct {
-    char path[512];
+    char path[PATH_MAX];
     int is_ubuntu;
     int commented;
 } SourceFile;
@@ -51,6 +51,22 @@ static int ends_with(const char *s, const char *suf) {
     size_t ls = strlen(s);
     size_t lf = strlen(suf);
     return ls >= lf && strcmp(s + ls - lf, suf) == 0;
+}
+
+/* Une dir/nombre; 0 si entra, -1 si se truncaría. */
+static int join_path(char *out, size_t out_len, const char *dir,
+                     const char *name) {
+    int n;
+
+    if (!out || out_len == 0 || !dir || !name) {
+        return -1;
+    }
+    n = snprintf(out, out_len, "%s/%s", dir, name);
+    if (n < 0 || (size_t)n >= out_len) {
+        out[0] = '\0';
+        return -1;
+    }
+    return 0;
 }
 
 static char g_probe_root[PATH_MAX];
@@ -338,8 +354,7 @@ static int collect_sources(SourceFile **out, size_t *count) {
         if (!files) {
             return -1;
         }
-        strncpy(files[0].path, list_path, sizeof(files[0].path) - 1);
-        files[0].path[sizeof(files[0].path) - 1] = '\0';
+        snprintf(files[0].path, sizeof(files[0].path), "%s", list_path);
         files[0].is_ubuntu = is_ubuntu;
         files[0].commented = 0;
         *count = 1;
@@ -359,8 +374,10 @@ static int collect_sources(SourceFile **out, size_t *count) {
                   ends_with(ent->d_name, ".sources"))) {
                 continue;
             }
-            char path[768];
-            snprintf(path, sizeof(path), "%s/%s", parts, ent->d_name);
+            char path[PATH_MAX];
+            if (join_path(path, sizeof(path), parts, ent->d_name) != 0) {
+                continue;
+            }
             int file_ubuntu = 0;
             if (!classify_source_file(path, &file_ubuntu)) {
                 continue;
@@ -375,8 +392,7 @@ static int collect_sources(SourceFile **out, size_t *count) {
                 }
                 files = tmp;
             }
-            strncpy(files[*count].path, path, sizeof(files[*count].path) - 1);
-            files[*count].path[sizeof(files[*count].path) - 1] = '\0';
+            snprintf(files[*count].path, sizeof(files[*count].path), "%s", path);
             files[*count].is_ubuntu = file_ubuntu;
             files[*count].commented = 0;
             (*count)++;
@@ -389,8 +405,8 @@ static int collect_sources(SourceFile **out, size_t *count) {
 }
 
 static int comment_source_file(const char *path) {
-    char bak[600];
-    char tmp[608];
+    char bak[PATH_MAX + 32];
+    char tmp[PATH_MAX + 32];
     FILE *in;
     FILE *out;
     char line[1024];
@@ -452,9 +468,11 @@ static int restore_sources(const ModeMessages *mm) {
             if (!ends_with(ent->d_name, ".apt-downgrade.bak")) {
                 continue;
             }
-            char bak[768];
-            char orig[768];
-            snprintf(bak, sizeof(bak), "%s/%s", dirs[d], ent->d_name);
+            char bak[PATH_MAX];
+            char orig[PATH_MAX];
+            if (join_path(bak, sizeof(bak), dirs[d], ent->d_name) != 0) {
+                continue;
+            }
             size_t bl = strlen(bak);
             size_t suf = strlen(".apt-downgrade.bak");
             if (bl <= suf) {
@@ -503,8 +521,10 @@ static int restore_sources(const ModeMessages *mm) {
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
             if (strncmp(ent->d_name, "apt-downgrade-", 14) == 0) {
-                char path[1024];
-                snprintf(path, sizeof(path), "%s/%s", parts, ent->d_name);
+                char path[PATH_MAX];
+                if (join_path(path, sizeof(path), parts, ent->d_name) != 0) {
+                    continue;
+                }
                 if (unlink(path) == 0) {
                     restored++;
                 }
@@ -519,8 +539,10 @@ static int restore_sources(const ModeMessages *mm) {
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
             if (strncmp(ent->d_name, "apt-downgrade-", 14) == 0) {
-                char path[1024];
-                snprintf(path, sizeof(path), "%s/%s", pref, ent->d_name);
+                char path[PATH_MAX];
+                if (join_path(path, sizeof(path), pref, ent->d_name) != 0) {
+                    continue;
+                }
                 if (unlink(path) == 0) {
                     restored++;
                 }
@@ -1202,8 +1224,8 @@ int cmd_release(int argc, char **argv, Lang lang, const Messages *msg) {
         apt_util_log_apply(sources[i].path);
     }
 
-    char src_path[768];
-    char pin_path[768];
+    char src_path[PATH_MAX];
+    char pin_path[PATH_MAX];
     if (write_target_source(to, src_path, sizeof(src_path)) != 0 ||
         write_pin(to, pin_path, sizeof(pin_path)) != 0) {
         fprintf(stderr, "%s", msg->err_exec);

@@ -10,7 +10,7 @@
 #include <sys/wait.h>
 
 #ifndef APT_DOWNGRADE_VERSION
-#define APT_DOWNGRADE_VERSION "1.5.3-beta"
+#define APT_DOWNGRADE_VERSION "dev"
 #endif
 
 typedef struct {
@@ -43,7 +43,8 @@ static int line_is_origin(const char *line) {
     if (strstr(buf, "http://") || strstr(buf, "https://")) {
         return 1;
     }
-    if (strstr(buf, "/var/lib/dpkg/status")) {
+    /* apt-cache policy nombra el origen instalado con esa ruta; no abrirla. */
+    if (strstr(buf, "dpkg/status")) {
         return 1;
     }
     return 0;
@@ -80,7 +81,7 @@ static int origin_is_stable_ubuntu(const char *line, const char *codename) {
     if (origin_is_proposed_or_nightly(buf)) {
         return 0;
     }
-    if (strstr(buf, "/var/lib/dpkg/status") != NULL) {
+    if (strstr(buf, "dpkg/status") != NULL) {
         return 0;
     }
     snprintf(pocket_updates, sizeof(pocket_updates), "%s-updates", codename);
