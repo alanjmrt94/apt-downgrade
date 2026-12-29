@@ -393,9 +393,11 @@ assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL" \
   "$BIN" release --to noble --dry-run --write-plan "$PLAN_OUT"
 assert_stdout_contains "Plan written"
 test -f "$PLAN_OUT"
-grep -q 'apt-get install --allow-downgrades' "$PLAN_OUT" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: write-plan missing install lines";
-}
+if grep -q 'apt-get install --allow-downgrades' "$PLAN_OUT"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: write-plan missing install lines"
+fi
 
 # restore-sources: create bak + temp pin, then restore
 RESTORE_ROOT="${ROOT_DIR}/tmp/restore-apt"
@@ -412,9 +414,11 @@ assert_stdout_contains "Restored sources"
 test -f "$RESTORE_ROOT/sources.list.d/extra.list"
 test ! -f "$RESTORE_ROOT/preferences.d/apt-downgrade-noble"
 test ! -f "$RESTORE_ROOT/sources.list.d/apt-downgrade-noble.list"
-grep -q 'example.com' "$RESTORE_ROOT/sources.list.d/extra.list" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore bak content";
-}
+if grep -q 'example.com' "$RESTORE_ROOT/sources.list.d/extra.list"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore bak content"
+fi
 
 # restore os-release: keep Ubuntu-style symlink, restore destination content
 OSREL_DIR="${ROOT_DIR}/tmp/restore-osrel"
@@ -427,15 +431,21 @@ echo "VERSION_CODENAME=resolute" >"$OSREL_DIR/os-release.apt-downgrade.bak"
 assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL_DIR/os-release" \
   APT_DOWNGRADE_SOURCES_DIR="$RESTORE_ROOT" LC_ALL=C LANG=C \
   "$BIN" release --restore-sources --yes --i-understand-this-can-break-ubuntu
-test -L "$OSREL_DIR/os-release" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: restore broke os-release symlink";
-}
-grep -q 'VERSION_CODENAME=resolute' "$OSREL_DIR/usr-lib-os-release" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore os-release target content";
-}
-test ! -f "$OSREL_DIR/os-release.apt-downgrade.bak" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: os-release bak leftover after restore";
-}
+if test -L "$OSREL_DIR/os-release"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: restore broke os-release symlink"
+fi
+if grep -q 'VERSION_CODENAME=resolute' "$OSREL_DIR/usr-lib-os-release"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore os-release target content"
+fi
+if test ! -f "$OSREL_DIR/os-release.apt-downgrade.bak"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: os-release bak leftover after restore"
+fi
 
 echo "== Tests P2 (parser, flags, origins, timeout) =="
 
@@ -459,9 +469,11 @@ assert_exit 1 env APT_DOWNGRADE_LIST_CMD="cat ${FIXTURE}; touch ${HOOK_PWN}" \
   LC_ALL=C LANG=C \
   "$BIN" --current 1.2.3-1 --downgrade 1.0.0-1 --dry-run
 assert_stderr_contains "could not get the list"
-test ! -f "$HOOK_PWN" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: hook con ; ejecutó un segundo comando";
-}
+if test ! -f "$HOOK_PWN"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: hook con ; ejecutó un segundo comando"
+fi
 
 META_LIST="${ROOT_DIR}/tests/fixtures/apt-list-metachar.txt"
 assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${META_LIST}" LC_ALL=C LANG=C \
@@ -513,9 +525,11 @@ assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
   APT_DOWNGRADE_CMD_TIMEOUT="8;touch ${PWN_MARK}" \
   LC_ALL=C LANG=C \
   "$BIN" phasing --dry-run
-test ! -f "$PWN_MARK" && PASS=$((PASS + 1)) || {
-  FAIL=$((FAIL + 1)); echo "FAIL: CMD_TIMEOUT no numérico se interpoló";
-}
+if test ! -f "$PWN_MARK"; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1)); echo "FAIL: CMD_TIMEOUT no numérico se interpoló"
+fi
 
 # restore de symlink os-release ya cubierto arriba; madison de suite destino
 # queda en el probe fixture (no usa madison de la serie actual).
