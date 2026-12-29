@@ -4,6 +4,7 @@ apt-downgrade (1.5.5-1~beta1) resolute; urgency=medium
   * Enlarge source path buffers so Focal builds with -Werror.
   * Detect the installed apt policy origin without the dpkg database path.
   * Stamp man page versions from the Makefile.
+  * Read DISPLAY_VERSION without Make directory messages during debhelper.
   * Name local packages after the host architecture and test arm64 in CI.
 
  -- alanjmrt94 <alanjmartinez94@gmail.com>  Mon, 28 Dec 2026 22:45:30 -0300

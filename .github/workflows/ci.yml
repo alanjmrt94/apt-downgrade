@@ -132,7 +132,7 @@ jobs:
           test -f /tmp/apt-downgrade-pkg/usr/share/man/man1/apt-downgrade.1.gz
           test -f /tmp/apt-downgrade-pkg/usr/share/man/es/man1/apt-downgrade.1.gz
           test -f /tmp/apt-downgrade-pkg/usr/share/man/ja/man1/apt-downgrade.1.gz
-          ver="$(make -s print-display-version)"
+          ver="$(make --no-print-directory -s print-display-version)"
           zgrep -q "apt-downgrade ${ver}" /tmp/apt-downgrade-pkg/usr/share/man/man1/apt-downgrade.1.gz
           if zgrep -q '@DISPLAY_VERSION@' /tmp/apt-downgrade-pkg/usr/share/man/man1/apt-downgrade.1.gz; then
             echo "FAIL: packaged man still has @DISPLAY_VERSION@"
