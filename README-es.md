@@ -275,6 +275,27 @@ y el test que mira `--help`). Las man toman la versión del Makefile al
 compilar. Luego `make ppa-series-upload`. Una beta usa `DEB_VERSION=1~beta1`
 para que un `1.5.5-1` posterior quede más nuevo.
 
+## Qué está probado
+
+`make test` y GitHub Actions usan fixtures y dry-run. **Nunca** hacen downgrade
+en el host. Una matriz Docker local opcional (contenedores Ubuntu descartables,
+fuera del CI) aplicó downgrades reales de package y proposed sobre **1.5.5-beta**
+en `focal`…`stonking` (2026-12-30).
+
+| Área | Estado |
+| --- | --- |
+| Tests unitarios / fixtures (`make test`) | Probado en CI |
+| Matriz distro del CI (build, fixtures, `.deb`) | Probado en CI (`focal`…`stonking`) |
+| Modo package: dry-run, JSON, `--map`, globs, apply | Probado en la matriz Docker local (paquetes reales del archive) |
+| Rollback proposed / nightly con apply | Probado en la matriz Docker local |
+| Phasing dry-run / JSON / `--show-pending` / `--hold-phased` | Comandos probados; esas imágenes **no** tenían candidatos `(phased N%)` |
+| Release: `--list-targets`, dry-run, JSON, `--write-plan` | Probado en la matriz Docker local |
+| Release **apply** (cambio de serie) | **Experimental / riesgoso** — no se corrió en esa matriz; solo en un sistema descartable |
+| Completions | Incluidas; no se re-chequearon en la matriz Docker |
+| Apply de `phasing --hold-phased` | Solo dry-run en la matriz |
+| VM upgrade/downgrade (26.04 ↔ 26.10) | **Sin testear** |
+| Conversión total de distro, rollback automático si falla el apply de release, reconstruir PPAs de terceros | Fuera de alcance / sin testear |
+
 ## Notas
 
 - Los tests automáticos **nunca** ejecutan un downgrade real.
