@@ -92,7 +92,7 @@ make test           # tests con fixtures (sin tocar el sistema)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # instala en /usr/bin (usar DESTDIR=... para staging)
 make uninstall
-make package        # genera dist/apt-downgrade_1.5.5-1~beta1_<arch>.deb
+make package        # genera dist/apt-downgrade_1.5.5-2~beta1_<arch>.deb
 make deb            # paquete binario con debhelper → dist/
 make deb-src        # paquete fuente → dist/
 make sign           # firma el .changes en dist/
@@ -123,7 +123,7 @@ No sube al PPA (eso sigue siendo `make ppa-series-upload` en local con tu GPG).
 Instalar el `.deb` local (solo si lo querés):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.5-1~beta1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.5-2~beta1_amd64.deb
 ```
 
 ### Idioma
@@ -199,8 +199,8 @@ El tarball fuente del PPA excluye `.github/`, `.cursor/`, `dist/`, `build/`,
 En 25.04 / 25.10 el PPA **no** tiene serie: usá un `.deb` local/CI o la serie
 publicada más cercana (`noble` / `resolute`) si aplica.
 
-- `Build-Depends: debhelper (>= 12)` (disponible desde focal).
-- El PPA publica `1.5.5-1~beta1~SERIE1` solo para series uploadables.
+- `Build-Depends: debhelper-compat (= 13)` por defecto; el source de Focal usa `debhelper-compat (= 12)`.
+- El PPA publica `1.5.5-2~beta1~SERIE1` solo para series uploadables.
 - Arquitecturas objetivo del PPA: `amd64` y `arm64`. `make package` nombra el `.deb` según la arch del host.
 - Las man del repo llevan `@DISPLAY_VERSION@`; `make package` / `debhelper` estampan `DISPLAY_VERSION` del Makefile.
 

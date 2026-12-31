@@ -92,7 +92,7 @@ make test           # fixture tests (does not modify the system)
 ./scripts/ci-check-sanitized-docs.sh
 make install        # install to /usr/bin (use DESTDIR=... for staging)
 make uninstall
-make package        # creates dist/apt-downgrade_1.5.5-1~beta1_<arch>.deb
+make package        # creates dist/apt-downgrade_1.5.5-2~beta1_<arch>.deb
 make deb            # debhelper binary package → dist/
 make deb-src        # source package → dist/
 make sign           # sign the .changes in dist/
@@ -124,7 +124,7 @@ It does **not** upload to the PPA (use `make ppa-series-upload` locally with you
 Install the local `.deb` (only if you want):
 
 ```bash
-sudo dpkg -i dist/apt-downgrade_1.5.5-1~beta1_amd64.deb
+sudo dpkg -i dist/apt-downgrade_1.5.5-2~beta1_amd64.deb
 ```
 
 ### Language
@@ -199,8 +199,8 @@ and `tests/` (see `debian/source/options`).
 On 25.04 / 25.10 the PPA has **no** series: install a `.deb` built locally/CI, or use
 the nearest published series (`noble` / `resolute`) if appropriate.
 
-- `Build-Depends: debhelper (>= 12)` (available since focal).
-- PPA publishes `1.5.5-1~beta1~SERIES1` (e.g. `1.5.5-1~beta1~jammy1`) for uploadable series only.
+- `Build-Depends: debhelper-compat (= 13)` by default; the Focal source uses `debhelper-compat (= 12)`.
+- PPA publishes `1.5.5-2~beta1~SERIES1` (e.g. `1.5.5-2~beta1~jammy1`) for uploadable series only.
 - Target PPA architectures: `amd64` and `arm64`. `make package` names the `.deb` after the host arch.
 - Man pages keep `@DISPLAY_VERSION@` in git; `make package` / `debhelper` stamp `DISPLAY_VERSION` from the Makefile.
 

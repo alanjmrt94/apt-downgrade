@@ -35,8 +35,10 @@ assert_exit() {
     FAIL=$((FAIL + 1))
     echo "FAIL: esperado exit $expected, obtuvo $actual"
     echo "  cmd: $*"
-    echo "  stdout:"; cat "$OUT"
-    echo "  stderr:"; cat "$ERR"
+    echo "  stdout:"
+    cat "$OUT"
+    echo "  stderr:"
+    cat "$ERR"
   fi
 }
 
@@ -47,7 +49,8 @@ assert_stdout_contains() {
   else
     FAIL=$((FAIL + 1))
     echo "FAIL: stdout no contiene: $needle"
-    echo "  stdout:"; cat "$OUT"
+    echo "  stdout:"
+    cat "$OUT"
   fi
 }
 
@@ -56,7 +59,8 @@ assert_stdout_not_contains() {
   if grep -Fq -- "$needle" "$OUT"; then
     FAIL=$((FAIL + 1))
     echo "FAIL: stdout no debería contener: $needle"
-    echo "  stdout:"; cat "$OUT"
+    echo "  stdout:"
+    cat "$OUT"
   else
     PASS=$((PASS + 1))
   fi
@@ -69,7 +73,8 @@ assert_stderr_contains() {
   else
     FAIL=$((FAIL + 1))
     echo "FAIL: stderr no contiene: $needle"
-    echo "  stderr:"; cat "$ERR"
+    echo "  stderr:"
+    cat "$ERR"
   fi
 }
 
@@ -396,7 +401,8 @@ test -f "$PLAN_OUT"
 if grep -q 'apt-get install --allow-downgrades' "$PLAN_OUT"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: write-plan missing install lines"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: write-plan missing install lines"
 fi
 
 # restore-sources: create bak + temp pin, then restore
@@ -417,7 +423,8 @@ test ! -f "$RESTORE_ROOT/sources.list.d/apt-downgrade-noble.list"
 if grep -q 'example.com' "$RESTORE_ROOT/sources.list.d/extra.list"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore bak content"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: restore did not restore bak content"
 fi
 
 # restore os-release: keep Ubuntu-style symlink, restore destination content
@@ -434,17 +441,20 @@ assert_exit 0 env APT_DOWNGRADE_OS_RELEASE="$OSREL_DIR/os-release" \
 if test -L "$OSREL_DIR/os-release"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: restore broke os-release symlink"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: restore broke os-release symlink"
 fi
 if grep -q 'VERSION_CODENAME=resolute' "$OSREL_DIR/usr-lib-os-release"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: restore did not restore os-release target content"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: restore did not restore os-release target content"
 fi
 if test ! -f "$OSREL_DIR/os-release.apt-downgrade.bak"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: os-release bak leftover after restore"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: os-release bak leftover after restore"
 fi
 
 echo "== Tests P2 (parser, flags, origins, timeout) =="
@@ -472,7 +482,8 @@ assert_stderr_contains "could not get the list"
 if test ! -f "$HOOK_PWN"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: hook con ; ejecutó un segundo comando"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: hook con ; ejecutó un segundo comando"
 fi
 
 META_LIST="${ROOT_DIR}/tests/fixtures/apt-list-metachar.txt"
@@ -528,7 +539,8 @@ assert_exit 0 env APT_DOWNGRADE_LIST_CMD="cat ${PHASE_LIST}" \
 if test ! -f "$PWN_MARK"; then
   PASS=$((PASS + 1))
 else
-  FAIL=$((FAIL + 1)); echo "FAIL: CMD_TIMEOUT no numérico se interpoló"
+  FAIL=$((FAIL + 1))
+  echo "FAIL: CMD_TIMEOUT no numérico se interpoló"
 fi
 
 # restore de symlink os-release ya cubierto arriba; madison de suite destino
